@@ -19,6 +19,9 @@
 
 package dev.sfg.orchard.mobile.ui.screens
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,12 +29,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ClearAll
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -40,13 +43,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,10 +58,9 @@ import androidx.compose.ui.unit.sp
 import dev.sfg.orchard.mobile.model.BestMixJob
 import dev.sfg.orchard.mobile.model.LocalBestMixJob
 import dev.sfg.orchard.mobile.model.Track
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import dev.sfg.orchard.mobile.ui.motion.pressScale
 import dev.sfg.orchard.mobile.ui.components.ArtworkTile
 import dev.sfg.orchard.mobile.ui.components.ExplicitBadge
+import dev.sfg.orchard.mobile.ui.motion.pressScale
 
 @Composable
 internal fun QueueSectionHeader(title: String, trailing: (@Composable () -> Unit)? = null) {
@@ -156,7 +158,8 @@ internal fun QueueNotice(title: String, message: String) {
 internal fun QueueTrackRow(
     track: Track,
     index: Int,
-    queueSize: Int,
+    upcomingOffset: Int,
+    upcomingCount: Int,
     editable: Boolean,
     isHistory: Boolean,
     onPlay: () -> Unit,
@@ -165,11 +168,36 @@ internal fun QueueTrackRow(
     modifier: Modifier = Modifier,
 ) {
     val source = remember { MutableInteractionSource() }
+    val canReorder = editable && !isHistory && upcomingCount > 1
+    val a11yModifier = if (canReorder) {
+        Modifier.semantics {
+            customActions = buildList {
+                if (upcomingOffset > 0) {
+                    add(CustomAccessibilityAction("Move ${track.title} up") {
+                        onMove(index, index - 1)
+                        true
+                    })
+                }
+                if (upcomingOffset < upcomingCount - 1) {
+                    add(CustomAccessibilityAction("Move ${track.title} down") {
+                        onMove(index, index + 1)
+                        true
+                    })
+                }
+            }
+        }
+    } else {
+        Modifier
+    }
     Surface(
         onClick = onPlay,
         color = Color.Transparent,
         interactionSource = source,
-        modifier = modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp).pressScale(source, 0.97f),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .pressScale(source, 0.97f)
+            .then(a11yModifier),
     ) {
         Row(
             Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
@@ -203,22 +231,88 @@ internal fun QueueTrackRow(
             }
             if (editable && !isHistory) {
                 QueueRowButton(
-                    icon = Icons.Rounded.KeyboardArrowUp,
-                    description = "Move ${track.title} up",
-                    enabled = index > 0,
-                    onClick = { onMove(index, index - 1) },
-                )
-                QueueRowButton(
-                    icon = Icons.Rounded.KeyboardArrowDown,
-                    description = "Move ${track.title} down",
-                    enabled = index < queueSize - 1,
-                    onClick = { onMove(index, index + 1) },
-                )
-                QueueRowButton(
                     icon = Icons.Rounded.DeleteOutline,
                     description = "Remove ${track.title} from queue",
                     enabled = true,
                     onClick = { onRemove(index) },
+                )
+                if (canReorder) {
+                    Box(
+                        modifier = Modifier.size(width = 36.dp, height = 40.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Rounded.DragHandle,
+                            contentDescription = "Drag to reorder ${track.title}",
+                            tint = Color.White.copy(alpha = 0.6f),
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun QueueFloatingRow(
+    track: Track,
+    canRemove: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        color = Color(0xE61C2026),
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
+        shadowElevation = 10.dp,
+        modifier = modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp),
+    ) {
+        Row(
+            Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ArtworkTile(track.artworkUrl, "Artwork for ${track.title}", Modifier.size(44.dp), 8)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        track.title,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    dev.sfg.orchard.mobile.ui.components.SlopBadge(track.id)
+                    if (track.explicit) {
+                        Spacer(Modifier.width(6.dp))
+                        ExplicitBadge()
+                    }
+                }
+                Text(
+                    track.artist,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White.copy(alpha = 0.65f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (canRemove) {
+                Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Rounded.DeleteOutline,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.35f),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+            Box(Modifier.size(width = 36.dp, height = 40.dp), contentAlignment = Alignment.Center) {
+                Icon(
+                    Icons.Rounded.DragHandle,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp),
                 )
             }
         }

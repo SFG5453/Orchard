@@ -19,6 +19,9 @@
 
 package dev.sfg.orchard.mobile.ui.screens
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -50,17 +53,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import dev.sfg.orchard.mobile.model.PlaybackSnapshot
 import dev.sfg.orchard.mobile.model.RepeatMode
 
@@ -95,9 +99,26 @@ fun PlayerQueuePanel(
 ) {
     val history = playback.history.takeLast(4)
     val historyStart = playback.currentIndex - history.size
+    val upcomingStart = if (playback.currentIndex in playback.queue.indices) playback.currentIndex + 1 else 0
+    val upcomingFirstListIndex =
+        (if (showModes) 1 else 0) +
+        (if (history.isNotEmpty()) 1 + history.size else 0) +
+        1
+    val upcomingKeys = remember(playback.upcoming) { upcomingItemKeys(playback.upcoming) }
     val listState = rememberLazyListState(
         initialFirstVisibleItemIndex = remember { 0 },
     )
+    val dragState = rememberQueueDragState(
+        listState = listState,
+        enabled = editable,
+        upcomingFirstListIndex = upcomingFirstListIndex,
+        upcomingStart = upcomingStart,
+        upcomingCount = playback.upcoming.size,
+        onMove = onMove,
+    )
+    LaunchedEffect(playback.currentIndex, playback.upcoming) {
+        dragState.cancel()
+    }
     if (playback.queue.isEmpty()) {
         Box(modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
@@ -123,73 +144,112 @@ fun PlayerQueuePanel(
         }
         return
     }
-    LazyColumn(
-        state = listState,
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-    ) {
-        if (showModes) {
+    Box(modifier.fillMaxSize().queueDragReorder(dragState)) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+            userScrollEnabled = !dragState.isDragging,
+        ) {
+            if (showModes) {
+                item {
+                    QueueTopControls(
+                        shuffle = playback.shuffle,
+                        repeatMode = playback.repeatMode,
+                        onShuffle = onShuffle?.takeIf { editable },
+                        onRepeat = onRepeat?.takeIf { editable },
+                        autoplayEnabled = autoplayEnabled,
+                        autoplayLoading = autoplayLoading,
+                        autoplayError = autoplayError,
+                        onAutoplayEnabled = onAutoplayEnabled,
+                        sleepTimerRemainingSeconds = sleepTimerRemainingSeconds,
+                        sleepTimerEndOfTrack = sleepTimerEndOfTrack,
+                        onSleepTimer = onSleepTimer,
+                    )
+                }
+            }
+            if (history.isNotEmpty()) {
+                item { QueueSectionHeader("Played") }
+                itemsIndexed(history, key = { index, track -> "history:$index:${track.id}" }) { offset, track ->
+                    val index = historyStart + offset
+                    QueueTrackRow(
+                        track = track, index = index, upcomingOffset = -1, upcomingCount = 0,
+                        editable = false, isHistory = true,
+                        onPlay = { onPlayIndex(index) }, onRemove = onRemove, onMove = onMove,
+                        modifier = Modifier.riseIn(offset, cascadeOnScroll = true),
+                    )
+                }
+            }
             item {
-                QueueTopControls(
-                    shuffle = playback.shuffle,
-                    repeatMode = playback.repeatMode,
-                    onShuffle = onShuffle?.takeIf { editable },
-                    onRepeat = onRepeat?.takeIf { editable },
-                    autoplayEnabled = autoplayEnabled,
-                    autoplayLoading = autoplayLoading,
-                    autoplayError = autoplayError,
-                    onAutoplayEnabled = onAutoplayEnabled,
-                    sleepTimerRemainingSeconds = sleepTimerRemainingSeconds,
-                    sleepTimerEndOfTrack = sleepTimerEndOfTrack,
-                    onSleepTimer = onSleepTimer,
-                )
-            }
-        }
-        if (history.isNotEmpty()) {
-            item { QueueSectionHeader("Played") }
-            itemsIndexed(history, key = { index, track -> "history:$index:${track.id}" }) { offset, track ->
-                val index = historyStart + offset
-                QueueTrackRow(
-                    track = track, index = index, queueSize = playback.queue.size,
-                    editable = false, isHistory = true,
-                    onPlay = { onPlayIndex(index) }, onRemove = onRemove, onMove = onMove,
-                    modifier = Modifier.riseIn(offset, cascadeOnScroll = true),
-                )
-            }
-        }
-        item {
-            QueueSectionHeader(
-                title = "Playing next",
-                trailing = if (playback.upcoming.isNotEmpty() && editable) {
-                    {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (smartCrossfade && playback.upcoming.size > 1 && onBestMixUpcoming != null) {
-                                QueueBestMixButton(onBestMixUpcoming)
-                                Spacer(Modifier.width(4.dp))
+                QueueSectionHeader(
+                    title = "Playing next",
+                    trailing = if (playback.upcoming.isNotEmpty() && editable) {
+                        {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (smartCrossfade && playback.upcoming.size > 1 && onBestMixUpcoming != null) {
+                                    QueueBestMixButton(onBestMixUpcoming)
+                                    Spacer(Modifier.width(4.dp))
+                                }
+                                if (playback.upcoming.size > 1 && onShuffleUpcoming != null && onShuffle == null) {
+                                    QueueShuffleButton(onShuffleUpcoming)
+                                    Spacer(Modifier.width(4.dp))
+                                }
+                                QueueClearButton(onClearUpcoming)
                             }
-                            if (playback.upcoming.size > 1 && onShuffleUpcoming != null && onShuffle == null) {
-                                QueueShuffleButton(onShuffleUpcoming)
-                                Spacer(Modifier.width(4.dp))
-                            }
-                            QueueClearButton(onClearUpcoming)
                         }
-                    }
-                } else {
-                    null
-                },
-            )
+                    } else {
+                        null
+                    },
+                )
+            }
+            if (playback.upcoming.isEmpty()) {
+                item { QueueNotice("End of the queue", "Add more music from Search or Library.") }
+            }
+            itemsIndexed(playback.upcoming, key = { index, _ -> upcomingKeys[index] }) { offset, track ->
+                val index = upcomingStart + offset
+                val isDragged = dragState.draggedOffset == offset
+                val animatedDisplacement by animateFloatAsState(
+                    targetValue = rowDisplacementPx(
+                        upcomingOffset = offset,
+                        fromOffset = dragState.draggedOffset,
+                        targetOffset = dragState.targetOffset,
+                        draggedHeightPx = dragState.draggedHeightPx,
+                    ),
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                    label = "queueRowShift",
+                )
+                QueueTrackRow(
+                    track = track, index = index,
+                    upcomingOffset = offset, upcomingCount = playback.upcoming.size,
+                    editable = editable, isHistory = false,
+                    onPlay = { onPlayIndex(index) }, onRemove = onRemove, onMove = onMove,
+                    modifier = Modifier
+                        .riseIn(offset, cascadeOnScroll = true)
+                        .graphicsLayer {
+                            translationY = if (dragState.isDragging) animatedDisplacement else 0f
+                            alpha = if (isDragged) 0f else 1f
+                        },
+                )
+            }
         }
-        if (playback.upcoming.isEmpty()) {
-            item { QueueNotice("End of the queue", "Add more music from Search or Library.") }
-        }
-        itemsIndexed(playback.upcoming, key = { index, track -> "upcoming:$index:${track.id}" }) { offset, track ->
-            val index = playback.currentIndex + 1 + offset
-            QueueTrackRow(
-                track = track, index = index, queueSize = playback.queue.size,
-                editable = editable, isHistory = false,
-                onPlay = { onPlayIndex(index) }, onRemove = onRemove, onMove = onMove,
-                modifier = Modifier.riseIn(offset, cascadeOnScroll = true),
-            )
+        if (dragState.isDragging) {
+            val draggedTrack = playback.upcoming.getOrNull(dragState.draggedOffset)
+            if (draggedTrack != null) {
+                QueueFloatingRow(
+                    track = draggedTrack,
+                    canRemove = editable,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp)
+                        .zIndex(10f)
+                        .graphicsLayer {
+                            translationY = dragState.floatingTopPx
+                            scaleX = 1.02f
+                            scaleY = 1.02f
+                        },
+                )
+            }
         }
     }
 }
