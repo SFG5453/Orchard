@@ -1,0 +1,20 @@
+// Resolve Rust independently of the environment inherited by an existing Gradle daemon.
+ext.orchardCargoExecutable = {
+    def override = providers.gradleProperty('orchard.cargo').orNull
+    if (override) {
+        def executable = file(override)
+        if (!executable.isFile()) throw new GradleException("Cargo not found: $executable")
+        return executable.absolutePath
+    }
+    if (!System.getProperty('os.name').startsWith('Windows')) return 'cargo'
+    def home = System.getenv('CARGO_HOME')
+    if (!home) {
+        def profile = System.getenv('USERPROFILE') ?: System.getProperty('user.home')
+        home = new File(profile, '.cargo').absolutePath
+    }
+    def executable = new File(home, 'bin/cargo.exe')
+    if (!executable.isFile()) {
+        throw new GradleException('Rust is not installed: install Rustup and restart PowerShell, or set -Porchard.cargo=C:/path/to/cargo.exe')
+    }
+    return executable.absolutePath
+}

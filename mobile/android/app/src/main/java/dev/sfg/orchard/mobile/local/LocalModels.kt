@@ -78,9 +78,15 @@ data class LocalPlaylist(
     val animatedPath: String = "",
     val collagePath: String = "",
     val createdAt: Long = 0,
+    val catalogTracks: List<Track> = emptyList(),
 ) {
     /** What the playlist shows: the user's picture, else the generated collage, else nothing. */
     val artworkPath: String get() = coverPath.ifBlank { collagePath }
+
+    fun tracks(snapshot: LocalSnapshot): List<Track> {
+        val catalog = catalogTracks.associateBy(Track::id)
+        return trackIds.mapNotNull { snapshot.songsById[it]?.toTrack() ?: catalog[it] }
+    }
 }
 
 data class LocalSnapshot(
@@ -133,7 +139,7 @@ fun LocalPlaylist.toPlaylist(snapshot: LocalSnapshot? = null): Playlist {
         author = "This phone",
         artworkUrl = formatLocalFileUri(artworkPath),
         description = description,
-        tracks = snapshot?.let { snap -> trackIds.mapNotNull { snap.songsById[it]?.toTrack() } }.orEmpty(),
+        tracks = snapshot?.let(::tracks).orEmpty(),
         trackCount = count,
     )
 }

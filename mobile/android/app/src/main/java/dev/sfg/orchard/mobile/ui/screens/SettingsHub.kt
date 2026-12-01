@@ -151,6 +151,10 @@ internal fun SettingsHub(
         PanelDivider()
         PageRow(SettingsPage.Storage, summaries.storage, onOpen)
         PanelDivider()
+        PageRow(SettingsPage.Listening, SettingsPage.Listening.blurb, onOpen)
+        PanelDivider()
+        PageRow(SettingsPage.Data, SettingsPage.Data.blurb, onOpen)
+        PanelDivider()
         PageRow(SettingsPage.About, summaries.about, onOpen)
     }
 

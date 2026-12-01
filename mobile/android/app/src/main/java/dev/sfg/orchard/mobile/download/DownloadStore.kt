@@ -139,7 +139,14 @@ class DownloadStore(
             }
             val tempIndex = File(downloadDir, "$INDEX_FILE_NAME.tmp")
             tempIndex.writeText(array.toString(2))
-            tempIndex.renameTo(indexFile)
+            try {
+                java.nio.file.Files.move(tempIndex.toPath(), indexFile.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+            } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                java.nio.file.Files.move(tempIndex.toPath(), indexFile.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            }
         }.onFailure {
             Log.e(TAG, "Failed to write downloads index", it)
         }

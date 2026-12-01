@@ -128,6 +128,7 @@ internal fun CollectionDetailContent(
     val palette = rememberArtworkPalette(detail.artworkUrl)
     val context = LocalContext.current
     val listState = rememberLazyListState()
+    val enqueueCollection = LocalEnqueueCollection.current
     val scrimProgress = rememberHeroScrimProgress(listState)
     val bestMix = rememberBestMixLauncher(detail, downloadedTrackIds, appleMusicMode, onPlayAll, onPlayBestMix)
     val albumArtists = remember(detail) { detail.albumArtists() }
@@ -200,6 +201,14 @@ internal fun CollectionDetailContent(
             )
         }
         val listBody: LazyListScope.() -> Unit = {
+            if (enqueueCollection != null && detail.tracks.isNotEmpty()) {
+                item(key = "enqueue-collection") {
+                    androidx.compose.material3.TextButton(
+                        onClick = { enqueueCollection(detail) },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    ) { Text("Add ${if (detail.kind == CatalogKind.ALBUM) "album" else "playlist"} to queue") }
+                }
+            }
             if (canEdit && !isSearching) {
                 item {
                     PlaylistEditBar(

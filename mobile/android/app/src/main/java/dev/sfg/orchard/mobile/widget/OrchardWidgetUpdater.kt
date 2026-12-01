@@ -19,62 +19,78 @@
 
 package dev.sfg.orchard.mobile.widget
 
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
-import androidx.media3.common.C
 import androidx.media3.common.Player
 import dev.sfg.orchard.mobile.OrchardGraph
 import dev.sfg.orchard.mobile.playback.MediaItemMapper
+import dev.sfg.orchard.mobile.playback.sourceDurationMs
+import dev.sfg.orchard.mobile.playback.sourcePositionMs
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 
-/** Coalesces player events into one durable state write and one widget render pass. */
+/** One conflated writer prevents stale artwork renders from queuing behind player events. */
 object OrchardWidgetUpdater {
-    private val renderMutex = Mutex()
+    private data class Request(val context: Context, val state: OrchardWidgetState?)
+    private val requests = Channel<Request>(Channel.CONFLATED)
+    private var worker: Job? = null
+    private var lastState: OrchardWidgetState? = null
+    private var presenceCheckedAt = 0L
+    private var widgetsPresent = false
 
     fun onPlayerChanged(context: Context, player: Player, forcePaused: Boolean = false) {
-        val appContext = context.applicationContext
-        val graph = OrchardGraph.from(appContext)
+        val app = context.applicationContext
+        if (!hasWidgets(app)) return
+        val graph = OrchardGraph.from(app)
         val current = player.currentMediaItem?.let(MediaItemMapper::toTrack)
-        val duration = player.duration
-            .takeUnless { it == C.TIME_UNSET }
-            ?.coerceAtLeast(0)
-            ?: current?.durationMs
-            ?: 0
-        val isPlaying = player.isPlaying && !forcePaused
-        val positionMs = player.currentPosition.coerceAtLeast(0)
-        val recentlyPlayed = graph.library.library.value.recentlyPlayed.take(4)
         val state = OrchardWidgetState(
             currentTrack = current,
-            recentlyPlayed = recentlyPlayed,
-            isPlaying = isPlaying,
-            positionMs = positionMs,
-            durationMs = duration,
+            recentlyPlayed = graph.library.library.value.recentlyPlayed.take(4),
+            isPlaying = player.isPlaying && !forcePaused,
+            positionMs = player.sourcePositionMs(),
+            durationMs = player.sourceDurationMs(),
         )
-        graph.applicationScope.launch(Dispatchers.IO) {
-            OrchardWidgetStateStore(appContext).save(state)
-            renderMutex.withLock {
-                OrchardWidgetRenderer.updateAll(
-                    context = appContext,
-                    state = state,
-                    client = graph.http,
-                )
-            }
-        }
+        val previous = lastState
+        if (previous != null && previous.copy(positionMs = state.positionMs) == state &&
+            previous.positionMs / 5_000 == state.positionMs / 5_000) return
+        lastState = state
+        submit(Request(app, state))
     }
 
     fun requestRender(context: Context) {
-        val appContext = context.applicationContext
-        val graph = OrchardGraph.from(appContext)
-        graph.applicationScope.launch(Dispatchers.IO) {
-            renderMutex.withLock {
-                OrchardWidgetRenderer.updateAll(
-                    context = appContext,
-                    state = OrchardWidgetStateStore(appContext).load(),
-                    client = graph.http,
-                )
+        presenceCheckedAt = 0
+        submit(Request(context.applicationContext, lastState))
+    }
+
+    @Synchronized
+    private fun submit(request: Request) {
+        if (worker?.isActive != true) {
+            worker = OrchardGraph.from(request.context).applicationScope.launch(Dispatchers.IO) {
+                for (next in requests) {
+                    try {
+                        val store = OrchardWidgetStateStore(next.context)
+                        val state = next.state ?: store.load()
+                        if (next.state != null) store.save(state)
+                        OrchardWidgetRenderer.updateAll(next.context, state, OrchardGraph.from(next.context).http)
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                    catch (error: Exception) { android.util.Log.w("OrchardWidgets", "Could not render widget", error) }
+                }
             }
         }
+        requests.trySend(request)
+    }
+
+    private fun hasWidgets(context: Context): Boolean {
+        val time = android.os.SystemClock.elapsedRealtime()
+        if (presenceCheckedAt != 0L && time - presenceCheckedAt < 30_000) return widgetsPresent
+        val manager = AppWidgetManager.getInstance(context)
+        widgetsPresent = listOf(OrchardPlayerWidgetProvider::class.java, OrchardRecentWidgetProvider::class.java).any {
+            manager.getAppWidgetIds(ComponentName(context, it)).isNotEmpty()
+        }
+        presenceCheckedAt = time
+        return widgetsPresent
     }
 }

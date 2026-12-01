@@ -38,8 +38,9 @@ internal class WidgetArtworkLoader(
 
     suspend fun load(url: String): Bitmap? = withContext(Dispatchers.IO) {
         if (url.isBlank()) return@withContext null
+        memory.get(url)?.let { return@withContext it }
         val cached = directory.resolve("${url.sha256()}.webp")
-        BitmapFactory.decodeFile(cached.path)?.let { return@withContext it }
+        BitmapFactory.decodeFile(cached.path)?.let { memory.put(url, it); return@withContext it }
 
         val bytes = runCatching {
             client.newCall(Request.Builder().url(url).build()).execute().use { response ->
@@ -49,6 +50,7 @@ internal class WidgetArtworkLoader(
         }.getOrNull() ?: return@withContext null
         val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@withContext null
         val scaled = decoded.fitInside(MAX_ARTWORK_EDGE)
+        memory.put(url, scaled)
         runCatching {
             cached.outputStream().use { output ->
                 scaled.compress(Bitmap.CompressFormat.WEBP_LOSSY, 88, output)
@@ -81,6 +83,9 @@ internal class WidgetArtworkLoader(
         .joinToString("") { "%02x".format(it) }
 
     private companion object {
+        val memory = object : android.util.LruCache<String, Bitmap>(4 * 1024 * 1024) {
+            override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
+        }
         const val MAX_ARTWORK_EDGE = 384
         const val MAX_DOWNLOAD_BYTES = 8 * 1024 * 1024
         const val MAX_CACHE_FILES = 24

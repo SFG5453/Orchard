@@ -79,6 +79,7 @@ internal class OrchardSessionCallback(
     private val onLayoutChanged: () -> Unit,
     /** Opened from a car error screen to connect an account. */
     private val sessionActivity: PendingIntent,
+    private val onChoosePlaylist: () -> Unit = {},
 ) : MediaLibrarySession.Callback {
     // Query -> results, kept between the car's search and its paged reads of the results.
     private val searchResults = java.util.concurrent.ConcurrentHashMap<String, List<MediaItem>>()
@@ -180,6 +181,8 @@ internal class OrchardSessionCallback(
             .add(COMMAND_TOGGLE_REPEAT)
             .add(COMMAND_SET_VIDEO_MODE)
             .add(COMMAND_TOGGLE_LIKE)
+            .add(COMMAND_QUICK_SAVE)
+            .add(COMMAND_SHUFFLE_UPCOMING)
             .build()
         val playerCommands = session.player.availableCommands.buildUpon()
             .add(Player.COMMAND_PLAY_PAUSE)
@@ -329,6 +332,8 @@ internal class OrchardSessionCallback(
                 else -> Player.REPEAT_MODE_OFF
             }
             ACTION_TOGGLE_LIKE -> onToggleLike()
+            ACTION_CHOOSE_PLAYLIST -> onChoosePlaylist()
+            ACTION_SHUFFLE_UPCOMING -> player.shuffleUpcoming()
             ACTION_SET_VIDEO_MODE -> onSetVideoMode(
                 args.getString(VIDEO_MODE_TRACK_ID).orEmpty(),
                 args.getString(VIDEO_MODE_VIDEO_ID).orEmpty(),
@@ -345,6 +350,10 @@ internal class OrchardSessionCallback(
         private const val ACTION_TOGGLE_REPEAT = "dev.sfg.orchard.ACTION_TOGGLE_REPEAT"
         private const val ACTION_SET_VIDEO_MODE = "dev.sfg.orchard.ACTION_SET_VIDEO_MODE"
         private const val ACTION_TOGGLE_LIKE = "dev.sfg.orchard.ACTION_TOGGLE_LIKE"
+        internal const val ACTION_CHOOSE_PLAYLIST = "dev.sfg.orchard.CHOOSE_PLAYLIST"
+        private val COMMAND_QUICK_SAVE = SessionCommand(ACTION_CHOOSE_PLAYLIST, Bundle.EMPTY)
+        private const val ACTION_SHUFFLE_UPCOMING = "dev.sfg.orchard.SHUFFLE_UPCOMING"
+        internal val COMMAND_SHUFFLE_UPCOMING = SessionCommand(ACTION_SHUFFLE_UPCOMING, Bundle.EMPTY)
         internal const val VIDEO_MODE_TRACK_ID = "track_id"
         internal const val VIDEO_MODE_VIDEO_ID = "video_id"
         internal const val VIDEO_MODE_MAX_HEIGHT = "max_height"
@@ -398,8 +407,13 @@ internal class OrchardSessionCallback(
                 .setDisplayName("Next")
                 .setPlayerCommand(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
                 .build()
-            session.setMediaButtonPreferences(listOfNotNull(previousButton, likeButton, shuffleButton, repeatButton, nextButton))
-            session.setCustomLayout(listOfNotNull(likeButton, shuffleButton, repeatButton))
+            val saveButton = CommandButton.Builder(CommandButton.ICON_UNDEFINED)
+                .setCustomIconResId(R.drawable.ic_widget_playlist_add)
+                .setDisplayName("Add to playlist")
+                .setSessionCommand(COMMAND_QUICK_SAVE)
+                .build()
+            session.setMediaButtonPreferences(listOfNotNull(previousButton, saveButton, likeButton, nextButton))
+            session.setCustomLayout(listOfNotNull(saveButton, likeButton, shuffleButton, repeatButton))
         }
     }
 }

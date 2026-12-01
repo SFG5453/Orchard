@@ -80,11 +80,11 @@ class QueueEditorTest {
     }
 
     @Test
-    fun replaceDropsDuplicateAndInvalidTracks() {
+    fun replacePreservesRepeatedSongsAndDropsInvalidTracks() {
         val result = QueueEditor.replaceAndPlay(listOf(a, a.copy(title = "Duplicate"), Track("", "Invalid", ""), b), 9)
 
-        assertEquals(listOf(a, b), result.tracks)
-        assertEquals(1, result.currentIndex)
+        assertEquals(listOf(a, a.copy(title = "Duplicate"), b), result.tracks)
+        assertEquals(2, result.currentIndex)
     }
 
     @Test
@@ -94,8 +94,8 @@ class QueueEditorTest {
             startIndex = 3,
         )
 
-        assertEquals(listOf(a, b, c), result.tracks)
-        assertEquals(1, result.currentIndex)
+        assertEquals(listOf(a, a.copy(title = "Duplicate"), b, c), result.tracks)
+        assertEquals(2, result.currentIndex)
         assertEquals(b, result.tracks[result.currentIndex])
     }
 
@@ -108,11 +108,11 @@ class QueueEditorTest {
     }
 
     @Test
-    fun shuffleDropsDuplicateAndInvalidTracks() {
+    fun shufflePreservesRepeatedSongsAndDropsInvalidTracks() {
         val raw = listOf(a, a.copy(title = "Duplicate"), Track("", "Invalid", ""), b, c, d)
         val shuffled = QueueEditor.shuffle(raw)
 
-        assertEquals(listOf(a, b, c, d).sortedBy { it.id }, shuffled.sortedBy { it.id })
+        assertEquals(raw.filter { it.id.isNotBlank() }.groupingBy { it }.eachCount(), shuffled.groupingBy { it }.eachCount())
     }
 
     @Test

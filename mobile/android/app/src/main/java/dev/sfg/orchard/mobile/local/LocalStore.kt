@@ -19,6 +19,7 @@
 
 package dev.sfg.orchard.mobile.local
 
+import dev.sfg.orchard.mobile.model.CatalogJson
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -47,7 +48,10 @@ class LocalStore(val root: File) {
             for (index in 0 until array.length()) {
                 // A song removed from the library must not linger as a ghost row.
                 array.optJSONObject(index)?.let(::playlist)
-                    ?.let { it.copy(trackIds = it.trackIds.filter(known::contains)) }
+                    ?.let { playlist ->
+                        val available = known + playlist.catalogTracks.map { it.id }
+                        playlist.copy(trackIds = playlist.trackIds.filter(available::contains))
+                    }
                     ?.let(playlists::add)
             }
         }
@@ -124,6 +128,7 @@ class LocalStore(val root: File) {
         .put("title", playlist.title)
         .put("description", playlist.description)
         .put("tracks", JSONArray(playlist.trackIds))
+        .put("catalogTracks", CatalogJson.tracks(playlist.catalogTracks))
         .put("coverPath", playlist.coverPath)
         .put("animatedPath", playlist.animatedPath)
         .put("collagePath", playlist.collagePath)
@@ -138,6 +143,7 @@ class LocalStore(val root: File) {
             title = json.optString("title"),
             description = json.optString("description"),
             trackIds = ids,
+            catalogTracks = CatalogJson.tracks(json.optJSONArray("catalogTracks")),
             coverPath = json.optString("coverPath"),
             animatedPath = json.optString("animatedPath"),
             collagePath = json.optString("collagePath"),

@@ -115,6 +115,8 @@ fun SettingsScreen(
     downloadedBytes: Long = 0L,
     onDeleteAllDownloads: () -> Unit = {},
     onRefreshCacheSize: () -> Unit = {},
+    onOpenStats: () -> Unit,
+    dataTools: @Composable () -> Unit = {},
 ) {
     var page by rememberSaveable { mutableStateOf(SettingsPage.Home) }
     var connection by rememberSaveable { mutableStateOf<ConnectionService?>(null) }
@@ -170,6 +172,7 @@ fun SettingsScreen(
                         .padding(horizontal = 16.dp),
                 ) {
                     when (current) {
+                        SettingsPage.Listening -> Unit
                         SettingsPage.Home -> SettingsHub(
                             settings = settings,
                             auth = auth,
@@ -177,7 +180,7 @@ fun SettingsScreen(
                             onSettings = onSettings,
                             onOpen = {
                                 connection = null
-                                page = it
+                                if (it == SettingsPage.Listening) onOpenStats() else page = it
                             },
                             onSignIn = onSignIn,
                             onSwitchAccount = onSwitchAccount,
@@ -222,6 +225,7 @@ fun SettingsScreen(
                             downloadedBytes = downloadedBytes,
                             onDeleteAllDownloads = onDeleteAllDownloads,
                         )
+                        SettingsPage.Data -> dataTools()
                         SettingsPage.About -> AboutPage(
                             settings = settings,
                             updateState = updateState,

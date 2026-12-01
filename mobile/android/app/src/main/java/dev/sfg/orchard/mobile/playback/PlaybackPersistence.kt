@@ -47,8 +47,8 @@ internal fun RestoredPlayback.restoreInto(player: ExoPlayer) {
 
 /** What [source] would restore to, read on the main thread. */
 @UnstableApi
-internal fun savedPlayback(source: Player, unshuffledOrder: List<String>) = RestoredPlayback(
-    queue = (0 until source.mediaItemCount).map { MediaItemMapper.toTrack(source.getMediaItemAt(it)) },
+internal fun savedPlayback(source: Player, unshuffledOrder: List<String>, cachedQueue: List<dev.sfg.orchard.mobile.model.Track>? = null) = RestoredPlayback(
+    queue = cachedQueue ?: (0 until source.mediaItemCount).map { MediaItemMapper.toTrack(source.getMediaItemAt(it)) },
     currentIndex = source.currentMediaItemIndex,
     positionMs = source.sourcePositionMs(),
     shuffle = source.shuffleModeEnabled,
@@ -81,8 +81,7 @@ internal fun Player.shuffleUpcoming() {
     if (from >= mediaItemCount - 1) return
     val upcoming = (from until mediaItemCount).map(::getMediaItemAt)
     val total = mediaItemCount
-    removeMediaItems(from, total)
-    addMediaItems(from, FisherYates.shuffle(upcoming))
+    replaceMediaItems(from, total, FisherYates.shuffle(upcoming))
 }
 
 /** Undoes [shuffleUpcoming] from the order saved when shuffle went on, so the toggle is two-way. */
@@ -94,8 +93,7 @@ internal fun Player.restoreUpcoming(unshuffledOrder: List<String>) {
     val restored = QueueEditor.restoreOrder(upcoming, unshuffledOrder, MediaItem::mediaId)
     if (restored.map(MediaItem::mediaId) == upcoming.map(MediaItem::mediaId)) return
     val total = mediaItemCount
-    removeMediaItems(from, total)
-    addMediaItems(from, restored)
+    replaceMediaItems(from, total, restored)
 }
 
 internal fun Player.queueMediaIds(): List<String> = (0 until mediaItemCount).map { getMediaItemAt(it).mediaId }
