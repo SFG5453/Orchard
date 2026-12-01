@@ -650,6 +650,13 @@ if get_option('tests')
     include_directories: app_inc, dependencies: [qt_test_dep, qt_dep, qt_gui_private] + platform_deps)
   test('orchard_artwork_pause', artwork_pause_test, timeout: 30,
     env: ['QT_QPA_PLATFORM=offscreen'])
+  window_state_moc = qt6.compile_moc(sources: ['tests/window_state_test.cpp'],
+    include_directories: app_inc, dependencies: [qt_test_dep, app_dep])
+  window_state_test = executable('orchard_window_state_tests',
+    files('tests/window_state_test.cpp') + window_state_moc,
+    include_directories: app_inc, dependencies: [app_dep, qt_test_dep])
+  test('orchard_window_state', window_state_test, timeout: 30,
+    env: ['QT_QPA_PLATFORM=offscreen'])
   lyrics_providers_moc = qt6.compile_moc(sources: ['tests/lyrics_provider_settings_test.cpp'],
     headers: ['app/src/lyrics/lyrics_provider_settings.h'],
     include_directories: app_inc, dependencies: [qt_test_dep, qt_dep])
