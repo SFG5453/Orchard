@@ -1,4 +1,5 @@
 /build*/
+/.build-tools/
 /third_party/.wraplock
 /target/
 /.cache/

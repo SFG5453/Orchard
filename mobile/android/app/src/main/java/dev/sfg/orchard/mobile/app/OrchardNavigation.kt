@@ -31,6 +31,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import dev.sfg.orchard.mobile.OrchardGraph
+import dev.sfg.orchard.mobile.local.toPlaylist
 import dev.sfg.orchard.mobile.model.LocalMaxActive
 import dev.sfg.orchard.mobile.model.APPLE_MUSIC_SOURCE
 import dev.sfg.orchard.mobile.model.CatalogKind
@@ -157,6 +158,7 @@ internal fun OrchardNavigation(
             )
         }
         composable(Routes.LIBRARY) {
+            val playlists = library.savedPlaylists + localSnapshot.playlists.map { it.toPlaylist(localSnapshot) }
             LibraryScreen(
                 library = library,
                 filter = libraryFilter,
@@ -185,6 +187,19 @@ internal fun OrchardNavigation(
                     else -> null
                 },
                 onCreateOnlinePlaylist = { title -> viewModel.createPlaylist(title, null) },
+                tools = {
+                    dev.sfg.orchard.mobile.ui.screens.LibraryListeningTools(
+                        controller = viewModel.libraryTools,
+                        playlists = playlists,
+                    )
+                },
+            )
+        }
+        composable(Routes.LISTENING) {
+            dev.sfg.orchard.mobile.ui.screens.ListeningStatsScreen(
+                repository = viewModel.libraryTools.listening,
+                onPlay = { viewModel.play(it, "Listening history") },
+                onBack = { nav.popBackStack() },
             )
         }
         composable(Routes.DOWNLOADS) {
@@ -196,7 +211,10 @@ internal fun OrchardNavigation(
             )
         }
         composable(Routes.SETTINGS) {
+            val playlists = library.savedPlaylists + localSnapshot.playlists.map { it.toPlaylist(localSnapshot) }
             SettingsScreen(
+                onOpenStats = { nav.navigate(Routes.LISTENING) { launchSingleTop = true } },
+                dataTools = { dev.sfg.orchard.mobile.ui.screens.LibraryTransferPanel(viewModel.libraryTools.transfer, playlists) },
                 settings = settings,
                 auth = auth,
                 discordStatus = discordStatus,

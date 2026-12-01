@@ -177,6 +177,27 @@ class LocalLibraryRepository(
         return id
     }
 
+    internal fun importPlaylists(playlists: List<dev.sfg.orchard.mobile.model.Playlist>, merge: Boolean): Int {
+        val snapshot = mutableLibrary.value
+        val existing = snapshot.playlists.mapTo(mutableSetOf()) { it.id }
+        val imported = playlists.mapNotNull { playlist ->
+            val restoredId = if (merge && isLocalPlaylistId(playlist.id)) {
+                runCatching { UUID.fromString(playlist.id.removePrefix(LOCAL_PLAYLIST_PREFIX)) }.getOrNull()
+            } else null
+            val id = LOCAL_PLAYLIST_PREFIX + (restoredId ?: UUID.randomUUID())
+            if (!existing.add(id)) return@mapNotNull null
+            val tracks = playlist.tracks.filter { !it.isLocal || it.id in snapshot.songsById }
+            LocalPlaylist(
+                id = id, title = playlist.title.ifBlank { "Imported playlist" },
+                description = playlist.description, trackIds = tracks.map(Track::id),
+                catalogTracks = tracks.filterNot(Track::isLocal).distinctBy(Track::id),
+                createdAt = System.currentTimeMillis(),
+            )
+        }
+        if (imported.isNotEmpty()) edit { it.copy(playlists = it.playlists + imported) }
+        return imported.size
+    }
+
     fun renamePlaylist(id: String, title: String) {
         val trimmed = title.trim()
         if (trimmed.isEmpty()) return
@@ -195,7 +216,7 @@ class LocalLibraryRepository(
     }
 
     fun removeFromPlaylist(playlistId: String, songId: String) =
-        updatePlaylist(playlistId) { it.copy(trackIds = it.trackIds - songId) }
+        updatePlaylist(playlistId) { it.copy(trackIds = it.trackIds - songId, catalogTracks = it.catalogTracks.filterNot { track -> track.id == songId }) }
 
     /** Moves a song so it ends up at [to], which is what a finished reorder knows. */
     fun moveInPlaylist(playlistId: String, from: Int, to: Int) = updatePlaylist(playlistId) { playlist ->
@@ -290,7 +311,7 @@ class LocalLibraryRepository(
         subtitle = "Local playlist",
         description = playlist.description,
         artworkUrl = formatLocalFileUri(playlist.artworkPath),
-        tracks = playlist.trackIds.mapNotNull { snapshot.songsById[it]?.toTrack() },
+        tracks = playlist.tracks(snapshot),
         artist = "You",
         editable = true,
     )

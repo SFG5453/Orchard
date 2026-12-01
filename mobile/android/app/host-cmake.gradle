@@ -1,0 +1,32 @@
+// Host tools must accept the same native Windows paths as Gradle.
+ext.orchardHostCmake = {
+    def configured = providers.gradleProperty('orchard.hostCmake').orNull
+    if (configured) {
+        def executable = file(configured)
+        if (!executable.isFile()) throw new GradleException("CMake not found: $executable")
+        return executable.absolutePath
+    }
+    if (!System.getProperty('os.name').toLowerCase(java.util.Locale.ROOT).contains('windows')) return 'cmake'
+    def local = new Properties()
+    def propertiesFile = rootProject.file('local.properties')
+    if (propertiesFile.isFile()) propertiesFile.withInputStream { local.load(it) }
+    def sdk = local.getProperty('sdk.dir') ?: System.getenv('ANDROID_HOME') ?: System.getenv('ANDROID_SDK_ROOT')
+    if (!sdk) throw new GradleException('Set sdk.dir in local.properties to locate native Windows CMake.')
+    def directory = new File(sdk, 'cmake')
+    def preferred = new File(directory, '3.22.1/bin/cmake.exe')
+    if (preferred.isFile()) return preferred.absolutePath
+    def installed = directory.listFiles()?.findAll { new File(it, 'bin/cmake.exe').isFile() } ?: []
+    if (installed.isEmpty()) {
+        throw new GradleException('Install CMake in Android Studio > SDK Manager > SDK Tools, or set -Porchard.hostCmake=C:/path/to/cmake.exe')
+    }
+    def selected = installed.sort { a, b ->
+        def av = a.name.tokenize('.').collect { it.isInteger() ? it.toInteger() : 0 }
+        def bv = b.name.tokenize('.').collect { it.isInteger() ? it.toInteger() : 0 }
+        for (int i = 0; i < Math.max(av.size(), bv.size()); i++) {
+            int comparison = (i < av.size() ? av[i] : 0) <=> (i < bv.size() ? bv[i] : 0)
+            if (comparison != 0) return comparison
+        }
+        return 0
+    }.last()
+    return new File(selected, 'bin/cmake.exe').absolutePath
+}

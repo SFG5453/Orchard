@@ -93,7 +93,9 @@ fun PlayerQueuePanel(
     /** Off where a separate control surface already carries shuffle, repeat, sleep and autoplay. */
     showModes: Boolean = true,
 ) {
-    val history = playback.history.takeLast(4)
+    val reshuffle = LocalQueueShuffle.current ?: onShuffleUpcoming
+    val history = remember(playback.queue, playback.currentIndex) { playback.history }
+    val upcoming = remember(playback.queue, playback.currentIndex) { playback.upcoming }
     val historyStart = playback.currentIndex - history.size
     val listState = rememberLazyListState(
         initialFirstVisibleItemIndex = remember { 0 },
@@ -157,18 +159,28 @@ fun PlayerQueuePanel(
                 )
             }
         }
+        playback.currentTrack?.let { current ->
+            item(key = "current-track") {
+                QueueSectionHeader("Now playing")
+                QueueTrackRow(
+                    track = current, index = playback.currentIndex, queueSize = playback.queue.size,
+                    editable = false, isHistory = false,
+                    onPlay = { onPlayIndex(playback.currentIndex) }, onRemove = onRemove, onMove = onMove,
+                )
+            }
+        }
         item {
             QueueSectionHeader(
                 title = "Playing next",
-                trailing = if (playback.upcoming.isNotEmpty() && editable) {
+                trailing = if (upcoming.isNotEmpty() && editable) {
                     {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (smartCrossfade && playback.upcoming.size > 1 && onBestMixUpcoming != null) {
+                            if (smartCrossfade && upcoming.size > 1 && onBestMixUpcoming != null) {
                                 QueueBestMixButton(onBestMixUpcoming)
                                 Spacer(Modifier.width(4.dp))
                             }
-                            if (playback.upcoming.size > 1 && onShuffleUpcoming != null && onShuffle == null) {
-                                QueueShuffleButton(onShuffleUpcoming)
+                            if (upcoming.size > 1 && reshuffle != null) {
+                                QueueShuffleButton(reshuffle)
                                 Spacer(Modifier.width(4.dp))
                             }
                             QueueClearButton(onClearUpcoming)
@@ -179,10 +191,10 @@ fun PlayerQueuePanel(
                 },
             )
         }
-        if (playback.upcoming.isEmpty()) {
+        if (upcoming.isEmpty()) {
             item { QueueNotice("End of the queue", "Add more music from Search or Library.") }
         }
-        itemsIndexed(playback.upcoming, key = { index, track -> "upcoming:$index:${track.id}" }) { offset, track ->
+        itemsIndexed(upcoming, key = { index, track -> "upcoming:$index:${track.id}" }) { offset, track ->
             val index = playback.currentIndex + 1 + offset
             QueueTrackRow(
                 track = track, index = index, queueSize = playback.queue.size,

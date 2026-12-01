@@ -83,12 +83,17 @@ internal object PlaybackStateCodec {
  */
 class PlaybackStateStore(context: Context) {
     private val file = AtomicFile(File(context.noBackupFilesDir, "playback-state.json"))
+    private val positionFile = AtomicFile(File(context.noBackupFilesDir, "playback-position.json"))
+    private var structuralState: RestoredPlayback? = null
+    private var generation = ""
 
     fun load(): RestoredPlayback {
         if (!file.baseFile.exists()) return RestoredPlayback()
         return try {
             val payload = file.openRead().bufferedReader().use { it.readText() }
-            PlaybackStateCodec.decode(JSONObject(payload))
+            val root = JSONObject(payload)
+            val position = runCatching { JSONObject(positionFile.openRead().bufferedReader().use { it.readText() }) }.getOrNull()
+            PlaybackPositionCodec.restore(PlaybackStateCodec.decode(root), root.optString("checkpointId"), position)
         } catch (error: Exception) {
             Log.w(TAG, "Ignoring unreadable playback state", error)
             RestoredPlayback()
@@ -97,15 +102,30 @@ class PlaybackStateStore(context: Context) {
 
     @Synchronized
     fun save(state: RestoredPlayback) {
-        val root = PlaybackStateCodec.encode(state)
-        var output: FileOutputStream? = file.startWrite()
+        val structure = state.copy(positionMs = 0)
+        if (structure == structuralState && generation.isNotBlank()) {
+            write(positionFile, PlaybackPositionCodec.encode(generation, state.positionMs))
+            return
+        }
+        val nextGeneration = java.util.UUID.randomUUID().toString()
+        if (write(file, PlaybackStateCodec.encode(state).put("checkpointId", nextGeneration))) {
+            structuralState = structure
+            generation = nextGeneration
+        }
+    }
+
+    private fun write(target: AtomicFile, root: JSONObject): Boolean {
+        var output: FileOutputStream? = null
         try {
+            output = target.startWrite()
             output?.write(root.toString().toByteArray(Charsets.UTF_8))
-            file.finishWrite(output)
+            target.finishWrite(output)
             output = null
+            return true
         } catch (error: Exception) {
-            output?.let(file::failWrite)
+            output?.let(target::failWrite)
             Log.e(TAG, "Could not persist playback state", error)
+            return false
         }
     }
 

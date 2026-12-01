@@ -60,6 +60,8 @@ internal class AutoplayController(
 
     /** Seed of the request in flight, so a burst of queue updates cannot fan out into duplicates. */
     private var seedInFlight = ""
+    private var refillJob: kotlinx.coroutines.Job? = null
+    private var refillGeneration = 0L
 
     /** Seed that already came back with nothing usable; retrying it would fail the same way. */
     private var exhaustedSeed = ""
@@ -86,6 +88,10 @@ internal class AutoplayController(
         // Turning it off should undo what it added, not leave the queue full of unasked-for music.
         mutableError.value = ""
         exhaustedSeed = ""
+        refillGeneration++
+        refillJob?.cancel()
+        seedInFlight = ""
+        mutableLoading.value = false
         if (targets.value.selected !is PlaybackTarget.LocalPhone) return
         val upcoming = playback.value.upcoming
         val kept = upcoming.filterNot(Track::autoplayGenerated)
@@ -102,12 +108,11 @@ internal class AutoplayController(
         }
         scope.launch {
             combine(playback, gate, targets, station) { snapshot, enabled, target, station ->
-                val upcoming = snapshot.upcoming
                 Trigger(
                     // The tail of the queue is the seed: recommendations should follow the music the
                     // listener will actually reach, not the track playing several songs earlier.
-                    seedId = upcoming.lastOrNull()?.id.orEmpty().ifBlank { snapshot.currentTrack?.id.orEmpty() },
-                    remaining = upcoming.size,
+                    seedId = snapshot.queue.lastOrNull()?.id.orEmpty().ifBlank { snapshot.currentTrack?.id.orEmpty() },
+                    remaining = (snapshot.queue.size - snapshot.currentIndex - 1).coerceAtLeast(0),
                     enabled = enabled,
                     isLocal = target.selected is PlaybackTarget.LocalPhone,
                     // Best Mix appends to the title, so the station holds while the title starts with its own.
@@ -122,28 +127,45 @@ internal class AutoplayController(
 
     private fun refill(trigger: Trigger) {
         val fromStation = trigger.stationId.isNotBlank()
-        if ((!trigger.enabled && !fromStation) || !trigger.isLocal) return
-        if (trigger.remaining > REFILL_THRESHOLD) return
+        if ((!trigger.enabled && !fromStation) || !trigger.isLocal || trigger.remaining > REFILL_THRESHOLD) {
+            refillGeneration++
+            refillJob?.cancel()
+            seedInFlight = ""
+            mutableLoading.value = false
+            return
+        }
         // Local files have no "up next" on YouTube; the queue ends when it ends.
         if (dev.sfg.orchard.mobile.local.isLocalTrackId(trigger.seedId)) return
         if (trigger.seedId.isBlank() || !graph.networkMonitor.isOnline.value) return
         if (trigger.seedId == seedInFlight || trigger.seedId == exhaustedSeed) return
 
+        refillJob?.cancel()
+        val generation = ++refillGeneration
         seedInFlight = trigger.seedId
         mutableLoading.value = true
         mutableError.value = ""
-        scope.launch {
+        refillJob = scope.launch {
             runCatching {
                 when {
                     fromStation -> graph.appleMusic.upNext(trigger.stationId)
                     isAppleMusicId(trigger.seedId) -> graph.appleMusic.upNext(trigger.seedId)
                     else -> graph.catalog.upNext(trigger.seedId)
-                }
+                }.let { graph.listening.rank(it) }
             }
-                .onSuccess { candidates -> append(trigger.seedId, candidates, generated = !fromStation) }
-                .onFailure { mutableError.value = it.message ?: "Could not load Autoplay recommendations." }
-            mutableLoading.value = false
-            seedInFlight = ""
+                .onSuccess { candidates ->
+                    if (generation == refillGeneration && targets.value.selected is PlaybackTarget.LocalPhone &&
+                        (gate.value || fromStation) && playback.value.queue.lastOrNull()?.id == trigger.seedId) {
+                        append(trigger.seedId, candidates, generated = !fromStation)
+                    }
+                }
+                .onFailure {
+                    if (it is kotlinx.coroutines.CancellationException) throw it
+                    if (generation == refillGeneration) mutableError.value = it.message ?: "Could not load Autoplay recommendations."
+                }
+            if (generation == refillGeneration) {
+                mutableLoading.value = false
+                seedInFlight = ""
+            }
         }
     }
 

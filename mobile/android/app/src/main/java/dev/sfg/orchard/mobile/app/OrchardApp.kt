@@ -77,6 +77,15 @@ import dev.sfg.orchard.mobile.ui.theme.LocalAccent
 
 @Composable
 fun OrchardApp(viewModel: OrchardViewModel) {
+    androidx.compose.runtime.CompositionLocalProvider(
+        dev.sfg.orchard.mobile.ui.screens.LocalQueueShuffle provides viewModel.libraryTools::shuffleQueue,
+        dev.sfg.orchard.mobile.ui.screens.LocalEnqueueCollection provides viewModel.libraryTools::enqueueCollection,
+    ) { OrchardAppContent(viewModel) }
+}
+
+@Composable
+private fun OrchardAppContent(viewModel: OrchardViewModel) {
+    PlayerPlaylistPicker(viewModel)
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
     val route = backStack?.destination?.route
@@ -128,7 +137,7 @@ fun OrchardApp(viewModel: OrchardViewModel) {
     var playerOpen by rememberSaveable { mutableStateOf(false) }
     // Search is an overlay, not a route; the nav bar's Search tab only raises it.
     var searchOpen by rememberSaveable { mutableStateOf(false) }
-    val chromeRoute = if (searchOpen) Routes.SEARCH else route
+    val chromeRoute = when { searchOpen -> Routes.SEARCH; route == Routes.LISTENING -> Routes.LIBRARY; else -> route }
     val selectTopLevel: (String) -> Unit = { target ->
         if (target == Routes.SEARCH) searchOpen = true else navController.openTopLevel(target)
     }
@@ -224,7 +233,8 @@ fun OrchardApp(viewModel: OrchardViewModel) {
                         )
                         // Home, Settings and Library wear the current song; the shader idles once playback pauses.
                         dev.sfg.orchard.mobile.ui.components.HomeBackdrop(
-                            visible = route == Routes.HOME || route == Routes.SETTINGS || route == Routes.LIBRARY,
+                            visible = route == Routes.HOME || route == Routes.SETTINGS ||
+                                route == Routes.LIBRARY || route == Routes.LISTENING,
                             artworkUrl = playerPlayback.currentTrack?.artworkUrl.orEmpty(),
                             isPlaying = playerPlayback.isPlaying && settings.animatedBackground,
                         )
@@ -301,7 +311,7 @@ fun OrchardApp(viewModel: OrchardViewModel) {
                     backdropArtworkUrl = playerPlayback.currentTrack?.artworkUrl.orEmpty(),
                     backdropPlaying = playerPlayback.isPlaying && settings.animatedBackground,
                     // These routes already draw this backdrop underneath.
-                    showBackdrop = route != Routes.HOME && route != Routes.SETTINGS && route != Routes.LIBRARY,
+                    showBackdrop = route != Routes.HOME && route != Routes.SETTINGS && route != Routes.LIBRARY && route != Routes.LISTENING,
                     onOpenPlayer = { playerOpen = true },
                     modifier = Modifier.zIndex(40f),
                 )

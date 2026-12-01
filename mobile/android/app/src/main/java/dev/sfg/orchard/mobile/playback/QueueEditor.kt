@@ -56,11 +56,16 @@ object QueueEditor {
         if (from !in queue.indices || to !in queue.indices || from == to) {
             return Result(queue, normalizedIndex(queue, currentIndex))
         }
-        val currentId = queue.getOrNull(currentIndex)?.id
         val updated = queue.toMutableList()
         val moved = updated.removeAt(from)
         updated.add(to, moved)
-        return Result(updated, updated.indexOfFirst { it.id == currentId }.coerceAtLeast(0))
+        val nextIndex = when {
+            currentIndex == from -> to
+            from < currentIndex && to >= currentIndex -> currentIndex - 1
+            from > currentIndex && to <= currentIndex -> currentIndex + 1
+            else -> currentIndex
+        }
+        return Result(updated, normalizedIndex(updated, nextIndex))
     }
 
     fun clearUpcoming(queue: List<Track>, currentIndex: Int): Result {
@@ -70,10 +75,26 @@ object QueueEditor {
 
     fun clear(): Result = Result(emptyList(), -1)
 
+    fun blendPlaylists(
+        playlists: List<List<Track>>,
+        removeDuplicates: Boolean = true,
+        random: kotlin.random.Random = kotlin.random.Random.Default,
+    ): List<Track> {
+        val sources = playlists.map { FisherYates.shuffle(it.filter { track -> track.id.isNotBlank() }, random) }
+        val seen = hashSetOf<String>()
+        return buildList {
+            for (index in 0 until (sources.maxOfOrNull { it.size } ?: 0)) {
+                for (source in sources) source.getOrNull(index)?.let { track ->
+                    if (!removeDuplicates || seen.add(track.id)) add(track)
+                }
+            }
+        }
+    }
+
     fun replaceAndPlay(tracks: List<Track>, startIndex: Int = 0): Result {
-        val selectedId = tracks.getOrNull(startIndex)?.id.orEmpty()
-        val playable = tracks.distinctBy { it.id }.filter { it.id.isNotBlank() }
-        val selectedIndex = playable.indexOfFirst { it.id == selectedId }
+        val playable = tracks.filter { it.id.isNotBlank() }
+        val selectedIndex = if (tracks.getOrNull(startIndex)?.id?.isNotBlank() == true)
+            tracks.take(startIndex).count { it.id.isNotBlank() } else -1
         return Result(
             playable,
             if (selectedIndex >= 0) selectedIndex else normalizedIndex(playable, startIndex),
@@ -81,7 +102,7 @@ object QueueEditor {
     }
 
     fun shuffle(tracks: List<Track>, random: kotlin.random.Random = kotlin.random.Random.Default): List<Track> {
-        val playable = tracks.distinctBy { it.id }.filter { it.id.isNotBlank() }
+        val playable = tracks.filter { it.id.isNotBlank() }
         return FisherYates.shuffle(playable, random)
     }
 
@@ -128,14 +149,9 @@ object QueueEditor {
         random: kotlin.random.Random = kotlin.random.Random.Default,
     ): Result {
         if (queue.isEmpty()) return Result(emptyList(), -1)
-        val currentId = queue.getOrNull(currentIndex)?.id
-        val shuffled = FisherYates.shuffle(queue, random)
-        val newIndex = if (currentId != null) {
-            shuffled.indexOfFirst { it.id == currentId }.coerceAtLeast(0)
-        } else {
-            0
-        }
-        return Result(shuffled, newIndex)
+        val shuffled = FisherYates.shuffle(queue.withIndex().toList(), random)
+        val newIndex = shuffled.indexOfFirst { it.index == currentIndex }.coerceAtLeast(0)
+        return Result(shuffled.map { it.value }, newIndex)
     }
 
     private fun normalizedIndex(queue: List<Track>, index: Int): Int = when {

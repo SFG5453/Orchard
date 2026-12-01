@@ -63,6 +63,8 @@ import java.util.concurrent.TimeUnit
  */
 class OrchardGraph(context: Context) {
     val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val playerPlaylists by lazy { dev.sfg.orchard.mobile.library.PlayerPlaylistActions(context.applicationContext, this) }
+    val listening = dev.sfg.orchard.mobile.listening.ListeningRepository(context, applicationScope)
     val http: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)

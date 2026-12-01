@@ -379,12 +379,7 @@ internal class DetailController(
             return@launch
         }
         if (isAppleMusicId(playlistId)) {
-            runCatching { withContext(Dispatchers.IO) { graph.appleLibrary.addToPlaylist(playlistId, track) } }
-                .onSuccess {
-                    val open = active?.takeIf { it.id == playlistId } ?: return@onSuccess
-                    mutableDetail.value = LoadState.Content(open.copy(tracks = open.tracks + track))
-                }
-                .onFailure { graph.postWarning(it.message ?: "Could not add the song to the Apple Music playlist.") }
+            graph.postWarning("Open Apple Music to remove songs from this playlist.")
             return@launch
         }
         val likedMusic = PlaylistActions.isLikedMusicPlaylist(playlistId)

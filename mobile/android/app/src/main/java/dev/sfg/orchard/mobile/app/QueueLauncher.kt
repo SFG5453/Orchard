@@ -89,7 +89,7 @@ internal class QueueLauncher(
             val related = runCatching {
                 if (isAppleMusicId(track.id)) graph.appleMusic.upNext(track.id) else graph.catalog.upNext(track.id)
             }.getOrDefault(emptyList())
-            val additions = AutoplayRecommendations.select(listOf(track), related, MIX_LIMIT)
+            val additions = AutoplayRecommendations.select(listOf(track), graph.listening.rank(related), MIX_LIMIT)
             if (additions.isEmpty()) showWarning("No songs for a mix were found.")
             replaceQueue(listOf(track) + additions, 0, "Mix: ${track.title}", shuffle = false)
         }

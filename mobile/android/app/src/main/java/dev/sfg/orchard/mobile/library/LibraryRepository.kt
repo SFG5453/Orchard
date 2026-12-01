@@ -57,6 +57,19 @@ class LibraryRepository(
         }
     }
 
+    internal fun mergeBackup(imported: LibrarySnapshot) = update { current ->
+        current.copy(
+            likedTracks = (current.likedTracks + imported.likedTracks).distinctBy { it.id },
+            savedAlbums = (current.savedAlbums + imported.savedAlbums).distinctBy { it.id },
+            savedArtists = (current.savedArtists + imported.savedArtists).distinctBy { it.id },
+            savedPlaylists = (current.savedPlaylists + imported.savedPlaylists).distinctBy { it.id },
+            recentlyPlayed = (current.recentlyPlayed + imported.recentlyPlayed).distinctBy { it.id },
+            playCounts = (current.playCounts.keys + imported.playCounts.keys).associateWith {
+                maxOf(current.playCounts[it] ?: 0, imported.playCounts[it] ?: 0)
+            },
+        )
+    }
+
     fun toggleLiked(track: Track) = update { current ->
         current.withLiked(track, current.likedTracks.none { it.id == track.id })
     }
