@@ -53,12 +53,14 @@ signals:
 
 private:
     void refresh();
+    void trackWindowState();
 
     PlaybackController *m_playback = nullptr;
     AuthManager *m_auth = nullptr;
     QPointer<QWindow> m_window;
     QSettings m_settings;
     bool m_closeToTray{false};
+    bool m_restoreMaximized{false};
     QSystemTrayIcon *m_icon = nullptr;
     QMenu *m_menu = nullptr;
     QAction *m_nowPlaying = nullptr;

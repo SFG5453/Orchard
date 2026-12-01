@@ -54,16 +54,10 @@ Window {
             mainWindow.showMaximized();
     }
 
-    visible: true
-    width: Math.min(OrchardWindowState.initialWidth, OrchardWindowState.availableWidth)
-    height: Math.min(OrchardWindowState.initialHeight, OrchardWindowState.availableHeight)
+    visible: false
     minimumWidth: Math.min(900, OrchardWindowState.availableWidth)
     minimumHeight: Math.min(600, OrchardWindowState.availableHeight)
     title: qsTr("Orchard")
-    Component.onCompleted: {
-        if (OrchardWindowState.initialMaximized)
-            mainWindow.showMaximized();
-    }
     color: "#0d0f12"
     flags: nativeWindowFrame ? Qt.Window
         : macWindowFrame ? Qt.Window | Qt.ExpandedClientAreaHint | Qt.NoTitleBarBackgroundHint
