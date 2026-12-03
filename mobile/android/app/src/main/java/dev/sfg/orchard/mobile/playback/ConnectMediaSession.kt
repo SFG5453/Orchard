@@ -20,6 +20,9 @@
 package dev.sfg.orchard.mobile.playback
 
 import android.app.PendingIntent
+import android.content.Context
+import android.net.wifi.WifiManager
+import android.os.PowerManager
 import androidx.media3.common.util.BitmapLoader
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.DefaultMediaNotificationProvider
@@ -54,6 +57,18 @@ internal class ConnectMediaSession(
         onMediaChanged()
     }
     private var session: MediaSession? = null
+    // Mirrors ExoPlayer's WAKE_MODE_NETWORK while controlling an active remote session.
+    private val wakeLock: PowerManager.WakeLock? by lazy {
+        service.applicationContext.getSystemService(PowerManager::class.java)
+            ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "${service.packageName}:ConnectMedia")
+            ?.apply { setReferenceCounted(false) }
+    }
+    private val wifiLock: WifiManager.WifiLock? by lazy {
+        service.applicationContext.getSystemService(Context.WIFI_SERVICE)
+            ?.let { it as? WifiManager }
+            ?.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "${service.packageName}:ConnectMedia")
+            ?.apply { setReferenceCounted(false) }
+    }
 
     init {
         ready = true
@@ -77,9 +92,21 @@ internal class ConnectMediaSession(
             service.removeSession(current)
             current.release()
         }
+        syncWakeLocks(player.isActive)
+    }
+
+    private fun syncWakeLocks(active: Boolean) {
+        if (active) {
+            runCatching { if (wakeLock?.isHeld == false) wakeLock?.acquire() }
+            runCatching { if (wifiLock?.isHeld == false) wifiLock?.acquire() }
+        } else {
+            runCatching { if (wakeLock?.isHeld == true) wakeLock?.release() }
+            runCatching { if (wifiLock?.isHeld == true) wifiLock?.release() }
+        }
     }
 
     fun release() {
+        syncWakeLocks(false)
         scope.cancel()
         session?.let {
             service.removeSession(it)
