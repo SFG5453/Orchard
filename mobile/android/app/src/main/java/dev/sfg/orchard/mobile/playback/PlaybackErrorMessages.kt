@@ -62,9 +62,19 @@ internal fun playbackErrorMessage(error: Throwable): String {
         }
         current = current.cause
     }
-    val fallback = error.cause?.message ?: error.message
-    return fallback?.takeIf { it.isNotBlank() } ?: "Playback failed."
+    // Media3 labels every load failure "Source error". The service also rewraps the failure
+    // with a readable message before handing it to controllers, so the label can sit on either
+    // side of the useful text.
+    return generateSequence(error) { it.cause }
+        .mapNotNull { it.message?.trim() }
+        .firstOrNull { it.isNotEmpty() && !isGenericPlayerMessage(it) }
+        ?: "Playback failed."
 }
+
+private fun isGenericPlayerMessage(message: String): Boolean =
+    GENERIC_PLAYER_MESSAGES.any { message.equals(it, ignoreCase = true) }
+
+private val GENERIC_PLAYER_MESSAGES = listOf("Source error", "Remote error", "Unexpected runtime error")
 
 /** Finds the CDN response code Media3 nests below its top-level playback exception. */
 @UnstableApi

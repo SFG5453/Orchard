@@ -255,3 +255,22 @@ test('albums and playlists save through their playlist id', async () => {
   ]);
   await assert.rejects(library.setCollectionSaved({ session, playlistId: 'MPREb_album', saved: true }), /cannot be saved/);
 });
+
+test('removing finds an entry past the first page of a long playlist', async () => {
+  const more = { continuationItemRenderer: { continuationEndpoint: { continuationCommand: { token: 'page2' } } } };
+  const yt = fakeYouTube({
+    browse: (body) => body.continuation
+      ? response({ continuationContents: { musicPlaylistShelfContinuation: {
+        contents: [playlistRow('original123', 'SET200')]
+      } } })
+      : playlistBrowse([playlistRow('songaaaaaaa', 'set-a'), more]),
+    'browse/edit_playlist': (body) => {
+      assert.equal(body.actions[0].setVideoId, 'SET200');
+      return response({ status: 'STATUS_SUCCEEDED' });
+    }
+  });
+  const result = await createRuntimeLibrary(yt.fetchImpl).removeFromPlaylist({ session, playlistId: 'PLmine', track: videoRow });
+  assert.equal(result.setVideoId, 'SET200');
+  assert.deepEqual(yt.calls.filter((call) => call.endpoint === 'browse').map((call) => call.body.continuation || call.body.browseId),
+    ['VLPLmine', 'page2']);
+});
