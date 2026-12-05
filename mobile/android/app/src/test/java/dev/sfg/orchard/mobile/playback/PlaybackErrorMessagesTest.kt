@@ -21,6 +21,7 @@ package dev.sfg.orchard.mobile.playback
 
 import androidx.media3.common.util.UnstableApi
 import java.io.IOException
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Test
@@ -40,6 +41,17 @@ class PlaybackErrorMessagesTest {
         val resolverError = IllegalStateException("No direct audio format was returned")
 
         assertNull(playbackHttpResponseCode(resolverError))
+    }
+
+    @Test
+    fun `skips the generic source error label on either side of the readable message`() {
+        val raw = IllegalStateException("Source error", IOException("Response code: 403"))
+        assertEquals("Response code: 403", playbackErrorMessage(raw))
+
+        val rewrapped = IllegalStateException("Response code: 403", IllegalStateException("Source error"))
+        assertEquals("Response code: 403", playbackErrorMessage(rewrapped))
+
+        assertEquals("Playback failed.", playbackErrorMessage(IllegalStateException("Source error", IOException())))
     }
 
     private class CdnFailure : IOException()

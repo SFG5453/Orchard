@@ -54,6 +54,20 @@ async function playlistEntries(request, id) {
   return [...new Set(entries)];
 }
 
+// Pages through the playlist until a row stores videoId; long playlists span many pages.
+async function findEntry(request, id, videoId) {
+  let data = await request({ browseId: `VL${id}` });
+  for (let count = 0; ; count += 1) {
+    const found = findPlaylistSetVideoId(data, videoId);
+    if (found) return found;
+    const continuation = playlistPage(data).continuation;
+    if (!continuation || count >= maxPlaylistPages) return '';
+    const next = await request({ continuation });
+    if (playlistPage(next).continuation === continuation) return findPlaylistSetVideoId(next, videoId);
+    data = next;
+  }
+}
+
 function findLikeStatus(value, seen = new Set(), depth = 0) {
   if (!value || typeof value !== 'object' || depth > 24 || seen.has(value)) return '';
   seen.add(value);
@@ -160,9 +174,7 @@ export function createRuntimeLibrary(fetchImpl = globalThis.fetch) {
       const [request] = playlistRequestsFor(payload);
       try {
         let setVideoId = clean(payload.track?.setVideoId);
-        if (!setVideoId) {
-          setVideoId = findPlaylistSetVideoId(await request({ browseId: `VL${id}` }), videoId);
-        }
+        if (!setVideoId) setVideoId = await findEntry(request, id, videoId);
         if (!setVideoId) throw new Error('This song is not in that playlist anymore.');
         const data = await request({
           playlistId: id,
