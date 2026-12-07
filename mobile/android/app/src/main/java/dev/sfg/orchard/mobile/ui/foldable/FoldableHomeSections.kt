@@ -62,6 +62,7 @@ import dev.sfg.orchard.mobile.model.CatalogItem
 import dev.sfg.orchard.mobile.ui.motion.riseIn
 import dev.sfg.orchard.mobile.ui.components.CatalogCard
 import dev.sfg.orchard.mobile.ui.scroll.OrchardLazyRow as LazyRow
+import dev.sfg.orchard.mobile.ui.screens.offlineBannerText
 import dev.sfg.orchard.mobile.ui.theme.CanopyColors
 import dev.sfg.orchard.mobile.ui.theme.LocalAccent
 
@@ -183,7 +184,8 @@ internal fun FoldableSectionHeader(title: String, onSeeAll: () -> Unit) {
 }
 
 @Composable
-internal fun FoldableOfflineBanner(downloadedCount: Int) {
+internal fun FoldableOfflineBanner(downloadedCount: Int, loadError: String? = null) {
+    val (title, detail) = offlineBannerText(downloadedCount, loadError)
     Surface(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
         shape = RoundedCornerShape(16.dp),
@@ -203,15 +205,13 @@ internal fun FoldableOfflineBanner(downloadedCount: Int) {
             Spacer(Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    "Offline Mode",
+                    title,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = CanopyColors.Text,
                 )
                 Text(
-                    if (downloadedCount > 0)
-                        "Showing downloaded music ($downloadedCount ${if (downloadedCount == 1) "song" else "songs"})"
-                    else "No internet connection detected",
+                    detail,
                     style = MaterialTheme.typography.bodySmall,
                     color = CanopyColors.Muted,
                 )

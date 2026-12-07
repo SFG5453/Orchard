@@ -135,7 +135,8 @@ internal fun LazyListScope.homeQuickPicks(
 }
 
 @Composable
-internal fun OfflineModeBanner(downloadedCount: Int) {
+internal fun OfflineModeBanner(downloadedCount: Int, loadError: String? = null) {
+    val (title, detail) = offlineBannerText(downloadedCount, loadError)
     Surface(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).riseIn(),
         shape = RoundedCornerShape(14.dp),
@@ -155,15 +156,13 @@ internal fun OfflineModeBanner(downloadedCount: Int) {
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    "Offline Mode",
+                    title,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = CanopyColors.Text,
                 )
                 Text(
-                    if (downloadedCount > 0)
-                        "Showing downloaded music ($downloadedCount ${if (downloadedCount == 1) "song" else "songs"})"
-                    else "No internet connection detected",
+                    detail,
                     style = MaterialTheme.typography.bodySmall,
                     color = CanopyColors.Muted,
                 )

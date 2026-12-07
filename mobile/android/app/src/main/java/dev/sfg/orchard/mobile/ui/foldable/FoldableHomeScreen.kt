@@ -89,7 +89,7 @@ fun FoldableHomeScreen(data: HomeData) {
 
             if (offline) {
                 item {
-                    FoldableOfflineBanner(data.downloadedTracks.size)
+                    FoldableOfflineBanner(data.downloadedTracks.size, data.loadError)
                     Spacer(Modifier.height(16.dp))
                 }
             }

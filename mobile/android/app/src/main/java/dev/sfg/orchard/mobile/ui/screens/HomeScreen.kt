@@ -122,7 +122,7 @@ fun HomeScreen(data: HomeData) {
 
             if (offline) {
                 item {
-                    OfflineModeBanner(downloadedTracks.size)
+                    OfflineModeBanner(downloadedTracks.size, data.loadError)
                     Spacer(Modifier.height(14.dp))
                 }
             }
@@ -228,9 +228,12 @@ fun HomeScreen(data: HomeData) {
                             item {
                                 MessagePanel(
                                     title = "No downloaded music",
-                                    message =
-                                        "You are currently offline. Connect to the internet to stream music, or download tracks to listen offline.",
-                                    actionLabel = "Try reconnecting",
+                                    message = if (data.loadError != null) {
+                                        "Home could not load. Try again, or download tracks to listen without it."
+                                    } else {
+                                        "You are currently offline. Connect to the internet to stream music, or download tracks to listen offline."
+                                    },
+                                    actionLabel = if (data.loadError != null) "Try again" else "Try reconnecting",
                                     onAction = actions.refresh,
                                 )
                             }

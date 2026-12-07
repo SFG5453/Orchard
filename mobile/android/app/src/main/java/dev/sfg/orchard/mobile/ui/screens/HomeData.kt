@@ -91,6 +91,9 @@ class HomeData internal constructor(
     var sheet by mutableStateOf<HomeSectionSheetState?>(null)
 
     val offline get() = isOffline || state is LoadState.Error
+
+    /** Why Home fell back to downloads while the network is up; null when it is really offline. */
+    val loadError: String? get() = if (isOffline) null else (state as? LoadState.Error)?.message
     val layout: List<HomeSectionConfig>
         get() = if (offline) settings.homeLayoutOffline else settings.homeLayoutOnline
     val sections get() = (state as? LoadState.Content)?.value.orEmpty()
@@ -212,4 +215,12 @@ internal fun HomeSectionSheet(data: HomeData) {
         onOpen = data.actions.openDetail,
         onDismiss = { data.sheet = null },
     )
+}
+
+/** Title and detail line of the banner over Home's downloads-only fallback. */
+internal fun offlineBannerText(downloadedCount: Int, loadError: String?): Pair<String, String> {
+    if (loadError != null) return "Home couldn't load" to loadError.ifBlank { "Something went wrong. Pull down to try again." }
+    val detail = if (downloadedCount > 0) "Showing downloaded music ($downloadedCount ${if (downloadedCount == 1) "song" else "songs"})"
+    else "No internet connection detected"
+    return "Offline Mode" to detail
 }
