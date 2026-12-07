@@ -52,16 +52,21 @@ internal class ConnectSessionPlayer(
     private val pending = mutableListOf<SettableFuture<Unit>>()
 
     val hasMedia: Boolean get() = snapshot.currentTrack != null
+    val isActive: Boolean
+        get() = hasMedia && (snapshot.isPlaying ||
+            snapshot.status == PlaybackStatus.BUFFERING ||
+            snapshot.status == PlaybackStatus.LOADING)
 
     init {
         scope.launch {
             connect.remote.collect { next ->
                 val hadMedia = hasMedia
+                val wasActive = isActive
                 snapshot = next
                 receivedAt = SystemClock.elapsedRealtime()
                 pending.toList().also { pending.clear() }.forEach { it.set(Unit) }
                 invalidateState()
-                if (hasMedia != hadMedia) onMediaChanged(hasMedia)
+                if (hasMedia != hadMedia || isActive != wasActive) onMediaChanged(hasMedia)
             }
         }
     }

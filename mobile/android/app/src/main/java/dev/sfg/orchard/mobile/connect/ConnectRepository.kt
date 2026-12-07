@@ -77,6 +77,7 @@ class ConnectRepository(
     )
     @Volatile private var handle = 0L
     private var deviceId = ""
+    @Volatile private var reconnectTargetId: String? = null
     private var player: LocalConnectPlayer? = null
     private val requests = ConcurrentHashMap<String, CompletableDeferred<JSONObject>>()
     internal val providers = ConnectProviders(this, graph)
@@ -110,10 +111,14 @@ class ConnectRepository(
 
     // ── Controller API ────────────────────────────────────────────────────────────────────────
 
-    fun connectTo(deviceId: String) = node { ConnectNative.connectTo(it, deviceId) }
+    fun connectTo(deviceId: String) {
+        reconnectTargetId = null
+        node { ConnectNative.connectTo(it, deviceId) }
+    }
 
     /** Stops controlling another device; music there keeps playing. */
     fun stopControlling() {
+        reconnectTargetId = null
         val sid = state.value.controllerSession?.id ?: return
         node { ConnectNative.disconnect(it, sid) }
     }
@@ -195,6 +200,7 @@ class ConnectRepository(
     private fun accountChanged(newDeviceId: String) {
         if (newDeviceId == deviceId) return
         deviceId = newDeviceId
+        reconnectTargetId = null
         hub.stop()
         // One node per account session: no listener, keys or peers carry over.
         onNodeThread {
@@ -274,6 +280,12 @@ class ConnectRepository(
                 val devices = (0 until (list?.length() ?: 0)).mapNotNull { list!!.optJSONObject(it) }
                     .map(ConnectDevice::from)
                 mutableState.update { it.copy(devices = devices) }
+                val target = reconnectTargetId
+                if (target != null && state.value.controllerSession == null && state.value.pending == null &&
+                    devices.any { it.id == target }
+                ) {
+                    connectTo(target)
+                }
             }
             "session" -> onSession(event)
             "session_ended" -> onSessionEnded(event)
@@ -307,6 +319,7 @@ class ConnectRepository(
             return
         }
         val session = ConnectSession(sid, event.optString("role"), event.optString("state"), peer, event.optString("transport"))
+        if (session.isController) reconnectTargetId = null
         mutableState.update { current ->
             current.copy(
                 sessions = current.sessions.filterNot { it.id == sid } + session,
@@ -320,9 +333,13 @@ class ConnectRepository(
         val sid = event.optString("session_id")
         val ended = state.value.sessions.firstOrNull { it.id == sid }
         mutableState.update { it.copy(sessions = it.sessions.filterNot { session -> session.id == sid }) }
-        if (ended?.isController == true) mutableRemote.value = PlaybackSnapshot()
         val reason = event.optString("reason")
-        if (reason !in setOf("user_disconnected", "switched_target", "role_change")) message(reason, ended?.peer?.name.orEmpty())
+        val intentional = reason in setOf("user_disconnected", "switched_target", "role_change")
+        if (ended?.isController == true) {
+            mutableRemote.value = PlaybackSnapshot()
+            reconnectTargetId = if (intentional) null else ended.peer.id
+        }
+        if (!intentional) message(reason, ended?.peer?.name.orEmpty())
     }
 
     private fun onInitialPlayback(event: JSONObject) {
