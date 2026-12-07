@@ -111,6 +111,7 @@ private slots:
         QVERIFY(state.backgroundIdle());
         state.setKeepBackgroundAnimating(true);
         QVERIFY(!state.backgroundIdle());
+        QVERIFY(state.artworkIdle());
         state.setKeepBackgroundAnimating(false);
         QVERIFY(state.backgroundIdle());
         setApplicationState(Qt::ApplicationActive);
