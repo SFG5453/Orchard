@@ -78,8 +78,9 @@ fun LocalSnapshot.albums(): List<LocalAlbum> =
     }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER, LocalAlbum::artist).thenBy(String.CASE_INSENSITIVE_ORDER, LocalAlbum::title))
 
 private fun albumArtist(songs: List<LocalSong>): String {
-    songs.firstOrNull { it.albumArtist.isNotBlank() }?.let { return it.albumArtist }
-    val artists = songs.map { it.artist }.filter { it.isNotBlank() }.distinctBy { it.folded() }
+    songs.firstOrNull { it.albumArtist.isNotBlank() }?.let { return localArtistLine(it.albumArtist) }
+    // Featured guests on some songs do not make an album "Various Artists"; the lead artist decides.
+    val artists = songs.mapNotNull { splitLocalArtists(it.artist).firstOrNull() }.distinctBy { it.folded() }
     return if (artists.size > 1) "Various Artists" else artists.firstOrNull().orEmpty()
 }
 

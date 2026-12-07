@@ -74,4 +74,15 @@ class LocalAlbumsTest {
         assertEquals(2004, LocalMetadataReader.leadingNumber("2004"))
         assertEquals(0, LocalMetadataReader.leadingNumber(null))
     }
+
+    @Test
+    fun featuredGuestsKeepTheLeadArtistOnTheAlbum() {
+        val songs = listOf(
+            song("chroma%2F01.flac", "Chromakopia", artist = "Tyler, The Creator", track = 1),
+            song("chroma%2F02.flac", "Chromakopia", artist = "Tyler, The Creator; Teezo Touchdown", track = 2),
+        )
+        assertEquals("Tyler, The Creator", LocalSnapshot(songs = songs).albums().single().artist)
+        val tagged = songs.map { it.copy(albumArtist = "A;B") }
+        assertEquals("A, B", LocalSnapshot(songs = tagged).albums().single().artist)
+    }
 }
