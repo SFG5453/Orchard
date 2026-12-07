@@ -83,6 +83,39 @@ private slots:
         setApplicationState(Qt::ApplicationActive);
         QTRY_VERIFY(!state.artworkIdle());
     }
+
+    void keepAnimatingPersistsAndResets() {
+        AppearanceSettings settings;
+        QVERIFY(!settings.keepBackgroundAnimating());
+        QSignalSpy changes(&settings, &AppearanceSettings::changed);
+        settings.setKeepBackgroundAnimating(true);
+        QCOMPARE(changes.size(), 1);
+        QSettings().sync();
+        QVERIFY(AppearanceSettings().keepBackgroundAnimating());
+        settings.reset();
+        QVERIFY(!settings.keepBackgroundAnimating());
+    }
+
+    void unfocusedWindowKeepsBackgroundWhenOptedIn() {
+        QWindow window;
+        window.resize(320, 240);
+        WindowState state;
+        state.setWindow(&window);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        setApplicationState(Qt::ApplicationActive);
+        QTRY_VERIFY(!state.backgroundIdle());
+
+        setApplicationState(Qt::ApplicationInactive);
+        QTRY_VERIFY_WITH_TIMEOUT(state.unfocused(), 5000);
+        QVERIFY(state.backgroundIdle());
+        state.setKeepBackgroundAnimating(true);
+        QVERIFY(!state.backgroundIdle());
+        state.setKeepBackgroundAnimating(false);
+        QVERIFY(state.backgroundIdle());
+        setApplicationState(Qt::ApplicationActive);
+        QTRY_VERIFY(!state.backgroundIdle());
+    }
 };
 
 int main(int argc, char **argv) {
