@@ -77,6 +77,7 @@ AppearanceSettings::AppearanceSettings(QObject *parent) : QObject(parent) {
     m_animatedArtwork = m_settings.value(QStringLiteral("animatedArtworkEnabled"), true).toBool();
     m_animatedCollage = m_settings.value(QStringLiteral("animatedCollageEnabled"), false).toBool();
     m_pauseArtworkInBackground = m_settings.value(QStringLiteral("pauseArtworkInBackground"), true).toBool();
+    m_keepBackgroundAnimating = m_settings.value(QStringLiteral("keepBackgroundAnimating"), false).toBool();
     // Retired key: motion artwork has a single source.
     m_settings.remove(QStringLiteral("artworkSource"));
     const QStringList savedMirrors = m_settings.value(QStringLiteral("mirrorOrder")).toStringList();
@@ -178,6 +179,13 @@ void AppearanceSettings::setPauseArtworkInBackground(bool value) {
     if (value == m_pauseArtworkInBackground) return;
     m_pauseArtworkInBackground = value;
     m_settings.setValue(QStringLiteral("pauseArtworkInBackground"), value);
+    emit changed();
+}
+
+void AppearanceSettings::setKeepBackgroundAnimating(bool value) {
+    if (value == m_keepBackgroundAnimating) return;
+    m_keepBackgroundAnimating = value;
+    m_settings.setValue(QStringLiteral("keepBackgroundAnimating"), value);
     emit changed();
 }
 
@@ -324,6 +332,7 @@ void AppearanceSettings::reset() {
     setSaturation(1.24);
     setBrightness(1.0);
     setBackgroundQuality(QStringLiteral("medium"));
+    setKeepBackgroundAnimating(false);
     setFullscreenWindowed(false);
     setFullscreenAutoHide(true);
     setFullscreenPulse(true);

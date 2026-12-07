@@ -43,6 +43,7 @@ ColumnLayout {
     property bool animatedArtworkEnabled: true
     property bool animatedCollageEnabled: false
     property bool pauseArtworkInBackground: true
+    property bool keepBackgroundAnimating: false
     property bool immersiveBackground: true
     property real speed: 1
     property real intensity: 0.8
@@ -67,6 +68,7 @@ ColumnLayout {
     property alias resetOrderButton: resetOrderButton
     property alias immersiveSwitch: immersiveSwitch
     property alias backgroundQualityPicker: backgroundQualityPicker
+    property alias keepAnimatingSwitch: keepAnimatingSwitch
     property alias speedSlider: speedSlider
     property alias intensitySlider: intensitySlider
     property alias saturationSlider: saturationSlider
@@ -413,6 +415,20 @@ ColumnLayout {
                     { value: "medium", label: qsTr("Medium"), name: qsTr("Medium background quality") },
                     { value: "high", label: qsTr("High"), name: qsTr("High background quality") }
                 ]
+            }
+        }
+
+        SettingsRow {
+            enabled: root.immersiveBackground
+            iconName: "app-window"
+            title: qsTr("Keep animating when unfocused")
+            description: qsTr("Keep full motion while another window has focus, for example on a second monitor. Uses more GPU.")
+
+            SettingsSwitch {
+                id: keepAnimatingSwitch
+                objectName: "keepBackgroundAnimatingToggle"
+                checked: root.keepBackgroundAnimating
+                Accessible.name: qsTr("Keep background animating when unfocused")
             }
         }
 

@@ -196,12 +196,20 @@ void WindowState::setUnfocused(bool value)
 void WindowState::syncBackgroundIdle()
 {
     const bool fullscreen = m_window && m_window->visibility() == QWindow::FullScreen;
-    const bool value = m_idle || (m_unfocused && !fullscreen);
+    const bool value = m_idle || (m_unfocused && !fullscreen && !m_keepBackgroundAnimating);
     if (value != m_backgroundIdle) {
         m_backgroundIdle = value;
         emit backgroundIdleChanged();
     }
     syncArtworkIdle();
+}
+
+void WindowState::setKeepBackgroundAnimating(bool value)
+{
+    if (value == m_keepBackgroundAnimating)
+        return;
+    m_keepBackgroundAnimating = value;
+    syncBackgroundIdle();
 }
 
 void WindowState::setPauseArtworkInBackground(bool value)

@@ -362,6 +362,7 @@ int main(int argc, char *argv[]) {
   WindowState windowState;
   const auto syncArtworkPause = [&] {
     windowState.setPauseArtworkInBackground(appearance.pauseArtworkInBackground());
+    windowState.setKeepBackgroundAnimating(appearance.keepBackgroundAnimating());
   };
   syncArtworkPause();
   QObject::connect(&appearance, &AppearanceSettings::changed, &windowState, syncArtworkPause);
