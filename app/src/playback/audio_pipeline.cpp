@@ -137,6 +137,10 @@ void AudioPipeline::setPlaying(bool playing) {
 }
 
 void AudioPipeline::setDevice(const QAudioDevice &device) {
+  // Windows reports endpoint property changes, such as a system volume step,
+  // as a device list change; rebuilding the sink for those drops queued audio.
+  if (m_sink && device == m_device)
+    return;
   m_device = device;
   if (m_sink)
     rebuildSink();
