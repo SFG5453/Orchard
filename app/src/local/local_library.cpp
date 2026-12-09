@@ -262,8 +262,10 @@ void LocalLibrary::removeTrack(const QString &playlistId, int index) {
   PlaylistRecord *playlist = m_store.playlist(playlistId);
   if (!playlist || index < 0 || index >= playlist->trackIds.size())
     return;
+  const QString title = playlist->title;
   playlist->trackIds.removeAt(index);
   commit(playlistId);
+  emit noticeRequested(tr("Removed from “%1”.").arg(title));
 }
 
 void LocalLibrary::removeTrackById(const QString &playlistId, const QString &trackId) {

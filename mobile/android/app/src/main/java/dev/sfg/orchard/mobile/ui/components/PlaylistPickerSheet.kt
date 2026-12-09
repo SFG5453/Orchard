@@ -33,6 +33,7 @@ import dev.sfg.orchard.mobile.ui.scroll.OrchardLazyColumn as LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.BottomSheetDefaults
@@ -46,6 +47,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,6 +59,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.sfg.orchard.mobile.catalog.PlaylistTarget
+import dev.sfg.orchard.mobile.catalog.isAppleMusicId
 import dev.sfg.orchard.mobile.model.Playlist
 import dev.sfg.orchard.mobile.model.subtitle
 import dev.sfg.orchard.mobile.model.Track
@@ -71,9 +75,36 @@ internal fun PlaylistPickerSheet(
     playlists: List<Playlist>,
     onDismiss: () -> Unit,
     onSelect: (Playlist) -> Unit,
+    onRemove: ((Playlist, Track) -> Unit)? = null,
+    loadTargets: (suspend () -> List<PlaylistTarget>)? = null,
+    overrideFor: ((String) -> Boolean?)? = null,
 ) {
     var query by rememberSaveable(track.id) { mutableStateOf("") }
-    val matches = remember(playlists, query) { filterPlaylists(playlists, query) }
+    var targets by remember(track.id) { mutableStateOf<List<PlaylistTarget>?>(null) }
+    LaunchedEffect(track.id, loadTargets) {
+        targets = loadTargets?.invoke()?.takeIf { it.isNotEmpty() }
+    }
+    val resolvedPlaylists = remember(playlists, targets) {
+        val live = targets ?: return@remember playlists
+        val byId = playlists.associateBy { it.id.removePrefix("VL") }
+        live.map { target ->
+            val cached = byId[target.id.removePrefix("VL")]
+            Playlist(
+                id = target.id,
+                title = target.title.ifBlank { cached?.title.orEmpty() },
+                author = cached?.author.orEmpty(),
+                artworkUrl = cached?.artworkUrl.orEmpty(),
+                description = cached?.description.orEmpty(),
+                tracks = cached?.tracks.orEmpty(),
+                explicit = cached?.explicit ?: false,
+                trackCount = cached?.trackCount,
+            )
+        }
+    }
+    val targetById = remember(targets) {
+        targets?.associateBy { it.id.removePrefix("VL") }.orEmpty()
+    }
+    val matches = remember(resolvedPlaylists, query) { filterPlaylists(resolvedPlaylists, query) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -117,7 +148,7 @@ internal fun PlaylistPickerSheet(
                 if (matches.isEmpty()) {
                     item {
                         Text(
-                            if (playlists.isEmpty()) "No saved playlists yet. Save or create a playlist first."
+                            if (resolvedPlaylists.isEmpty()) "No saved playlists yet. Save or create a playlist first."
                             else "No matching playlists. Try another name.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = CanopyColors.Muted,
@@ -126,10 +157,25 @@ internal fun PlaylistPickerSheet(
                     }
                 } else {
                     items(matches, key = { it.id }) { playlist ->
-                        val containsTrack = playlist.tracks.any { it.id == track.id }
+                        val liveTarget = targetById[playlist.id.removePrefix("VL")]
+                        val containsTrack = liveTarget?.containsTrack
+                            ?: overrideFor?.invoke(playlist.id)
+                            ?: playlist.tracks.any { it.id == track.id }
+                        val canRemove = onRemove != null && !isAppleMusicId(playlist.id)
+                        val clickable = !containsTrack || canRemove
                         Surface(
-                            onClick = { if (!containsTrack) onSelect(playlist) },
-                            enabled = !containsTrack,
+                            onClick = {
+                                if (containsTrack) {
+                                    if (!isAppleMusicId(playlist.id)) {
+                                        val targetTrack = liveTarget?.videoId?.takeIf { it.isNotBlank() }
+                                            ?.let { track.copy(id = it) } ?: track
+                                        onRemove?.invoke(playlist, targetTrack)
+                                    }
+                                } else {
+                                    onSelect(playlist)
+                                }
+                            },
+                            enabled = clickable,
                             color = Color.Transparent,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
@@ -142,15 +188,19 @@ internal fun PlaylistPickerSheet(
                                 Column(Modifier.weight(1f)) {
                                     Text(playlist.title, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium), color = CanopyColors.Text)
                                     Text(
-                                        if (containsTrack) "Already added" else playlist.subtitle,
+                                        when {
+                                            containsTrack && canRemove -> "In playlist · Tap to remove"
+                                            containsTrack -> "Already added"
+                                            else -> playlist.subtitle
+                                        },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = CanopyColors.Muted,
                                     )
                                 }
                                 Icon(
-                                    Icons.AutoMirrored.Rounded.PlaylistAdd,
+                                    if (containsTrack) Icons.Rounded.CheckCircle else Icons.AutoMirrored.Rounded.PlaylistAdd,
                                     contentDescription = null,
-                                    tint = if (containsTrack) CanopyColors.Muted else LocalAccent.current,
+                                    tint = if (clickable) LocalAccent.current else CanopyColors.Muted,
                                 )
                             }
                         }

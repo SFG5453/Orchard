@@ -344,6 +344,8 @@ int main(int argc, char *argv[]) {
   libraryActions->setAppleMusic(&appleMusic, &catalogSource);
   CollectionLibrary collectionLibrary(&youtubeProvider, &authManager, &appleMusic, homeController.get());
   QObject::connect(&collectionLibrary, &CollectionLibrary::noticeRequested, &backend, &BackendInfo::noticeRequested);
+  QObject::connect(libraryActions.get(), &LibraryActions::addedToPlaylist,
+                   playlistController.get(), &PlaylistController::addTrack);
   QObject::connect(libraryActions.get(), &LibraryActions::removedFromPlaylist,
                    playlistController.get(), &PlaylistController::removeTrack);
   // Phone in one hand, desktop in the other, and only one of them gets to be the DJ.
