@@ -108,8 +108,12 @@ PlaylistController::Settled PlaylistController::settleCached(bool complete) {
 }
 
 void PlaylistController::cacheComplete() {
-  if (m_cacheKey.isEmpty() || m_sourceTracks.isEmpty())
+  if (m_cacheKey.isEmpty())
     return;
+  if (m_sourceTracks.isEmpty()) {
+    QFile::remove(cachePath(m_cacheKey));
+    return;
+  }
   QVariantMap detail = m_detail;
   detail.insert(QStringLiteral("tracks"), m_sourceTracks);
   detail.remove(QStringLiteral("continuation"));

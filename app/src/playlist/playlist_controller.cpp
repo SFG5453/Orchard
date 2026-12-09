@@ -405,34 +405,83 @@ void PlaylistController::receiveFailure(quint64 requestId,
   emit stateChanged();
 }
 
+namespace {
+QString normalizedPlaylistId(const QString &id) {
+  return id.startsWith(QLatin1String("VL")) ? id.mid(2) : id;
+}
+
+QString detailPlaylistId(const QVariantMap &primary, const QVariantMap &held) {
+  for (const QVariantMap *map : {&primary, &held})
+    for (const QString &key : {QStringLiteral("playlistId"), QStringLiteral("browseId")})
+      if (const QString id = normalizedPlaylistId(map->value(key).toString().trimmed()); !id.isEmpty())
+        return id;
+  return {};
+}
+
+bool removeMatchingRow(QVariantList &rows, const QString &setVideoId, const QString &videoId) {
+  auto dropBy = [&rows](const QString &key, const QString &value) {
+    if (value.isEmpty()) return false;
+    for (qsizetype i = 0; i < rows.size(); ++i) {
+      if (rows.at(i).toMap().value(key).toString() == value) { rows.removeAt(i); return true; }
+    }
+    return false;
+  };
+  return dropBy(QStringLiteral("setVideoId"), setVideoId) || dropBy(QStringLiteral("id"), videoId);
+}
+} // namespace
+
+void PlaylistController::addTrack(const QString &playlistId, const QVariantMap &track) {
+  const QString shownId = detailPlaylistId(m_detail, m_heldDetail);
+  const QString targetId = normalizedPlaylistId(playlistId.trimmed());
+  const QString trackId = track.value(QStringLiteral("id")).toString();
+  if (targetId.isEmpty() || shownId != targetId || trackId.isEmpty())
+    return;
+  const auto hasTrack = [&trackId](const QVariantList &rows) {
+    return std::any_of(rows.cbegin(), rows.cend(), [&](const QVariant &v) {
+      return v.toMap().value(QStringLiteral("id")).toString() == trackId;
+    });
+  };
+  QVariantMap row = track;
+  copyIfMissing(row, m_heldDetail.isEmpty() ? m_detail : m_heldDetail, QStringLiteral("thumbnail"));
+  bool changed = false;
+  if (!hasTrack(m_sourceTracks)) {
+    m_sourceTracks.append(row);
+    m_detail.insert(QStringLiteral("totalTrackCount"),
+                    qMax(m_detail.value(QStringLiteral("totalTrackCount")).toInt() + 1, static_cast<int>(m_sourceTracks.size())));
+    changed = true;
+  }
+  if (!m_heldDetail.isEmpty() && !hasTrack(m_heldTracks)) {
+    m_heldTracks.append(row);
+    m_heldDetail.insert(QStringLiteral("totalTrackCount"),
+                        qMax(m_heldDetail.value(QStringLiteral("totalTrackCount")).toInt() + 1, static_cast<int>(m_heldTracks.size())));
+    changed = true;
+  }
+  if (!changed)
+    return;
+  applySort();
+  if (m_continuation.isEmpty() && m_heldDetail.isEmpty())
+    cacheComplete();
+  emit detailChanged();
+}
+
 void PlaylistController::removeTrack(const QString &playlistId, const QString &setVideoId,
                                      const QString &videoId) {
-  QString shownId = m_detail.value(QStringLiteral("playlistId")).toString();
-  if (shownId.startsWith(QStringLiteral("VL")))
-    shownId = shownId.mid(2);
-  if (playlistId.isEmpty() || shownId != playlistId)
+  const QString shownId = detailPlaylistId(m_detail, m_heldDetail);
+  const QString targetId = normalizedPlaylistId(playlistId.trimmed());
+  if (targetId.isEmpty() || shownId != targetId)
     return;
-
-  for (qsizetype index = 0; index < m_sourceTracks.size(); ++index) {
-    const QVariantMap track = m_sourceTracks.at(index).toMap();
-    const bool match = setVideoId.isEmpty()
-        ? track.value(QStringLiteral("id")).toString() == videoId
-        : track.value(QStringLiteral("setVideoId")).toString() == setVideoId;
-    if (!match)
-      continue;
-    m_sourceTracks.removeAt(index);
-    const auto held = std::find_if(m_heldTracks.begin(), m_heldTracks.end(), [&](const QVariant &value) {
-      const QVariantMap heldTrack = value.toMap();
-      return setVideoId.isEmpty() ? heldTrack.value(QStringLiteral("id")).toString() == videoId
-                                  : heldTrack.value(QStringLiteral("setVideoId")).toString() == setVideoId;
-    });
-    if (held != m_heldTracks.end())
-      m_heldTracks.erase(held);
-    const int total = m_detail.value(QStringLiteral("totalTrackCount")).toInt();
-    if (total > 0)
-      m_detail.insert(QStringLiteral("totalTrackCount"), total - 1);
-    applySort();
-    emit detailChanged();
+  const bool removedSource = removeMatchingRow(m_sourceTracks, setVideoId, videoId);
+  const bool removedHeld = !m_heldDetail.isEmpty() && removeMatchingRow(m_heldTracks, setVideoId, videoId);
+  if (!removedSource && !removedHeld)
     return;
-  }
+  const auto decTotal = [](QVariantMap &detail) {
+    if (const int total = detail.value(QStringLiteral("totalTrackCount")).toInt(); total > 0)
+      detail.insert(QStringLiteral("totalTrackCount"), total - 1);
+  };
+  if (removedSource) decTotal(m_detail);
+  if (removedHeld) decTotal(m_heldDetail);
+  applySort();
+  if (m_continuation.isEmpty() && m_heldDetail.isEmpty())
+    cacheComplete();
+  emit detailChanged();
 }
