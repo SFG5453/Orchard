@@ -22,6 +22,7 @@
 import { parseAmLyricsTtml, parseAmLyricsPayload, normalizeAmLyricsLines, parseLocalLyrics } from './lyricsParsers.js';
 import { queryString } from '../shared/queryString.js';
 import { resolveBetterLyrics } from './betterLyricsProvider.js';
+import { resolveNeteaseLyrics, resolveQQMusicLyrics } from './chineseLyricsProviders.js';
 import { cleanLookupText, selectBestLrclibRecord } from './lyricsMatching.js';
 
 const lrclibBaseUrl = 'https://lrclib.net/api';
@@ -244,14 +245,22 @@ export function createLyricsResolver({ loadYouTubeLyricsText, appleTtml = '' }) 
       return { status: 'unavailable', mode: '', lines: [], source: 'apple' };
     }
     const metadata = lyricsMetadata(track);
-    if (metadata && metadata.title && metadata.artist) {
+    if (metadata) {
       try {
-        let lines = [];
-        if (provider === 'bini') lines = await resolveBiniLyrics(metadata);
-        else if (provider === 'betterlyrics')
-          lines = await resolveBetterLyrics(metadata, { fetchWithTimeout, parseTtml: parseAmLyricsTtml });
-        else if (provider === 'lyricsplus') lines = await resolveLyricsPlusLyrics(metadata);
-        return normalizeAmLyricsLines(lines || [], provider);
+        if (provider === 'netease') {
+          return await resolveNeteaseLyrics(metadata, { fetchWithTimeout, parseLrc: parseLocalLyrics });
+        }
+        if (provider === 'qqmusic') {
+          return await resolveQQMusicLyrics(metadata, { fetchWithTimeout, parseLrc: parseLocalLyrics });
+        }
+        if (metadata.title && metadata.artist) {
+          let lines = [];
+          if (provider === 'bini') lines = await resolveBiniLyrics(metadata);
+          else if (provider === 'betterlyrics')
+            lines = await resolveBetterLyrics(metadata, { fetchWithTimeout, parseTtml: parseAmLyricsTtml });
+          else if (provider === 'lyricsplus') lines = await resolveLyricsPlusLyrics(metadata);
+          return normalizeAmLyricsLines(lines || [], provider);
+        }
       } catch {
         // A failed provider lets the configured chain continue.
       }
@@ -260,7 +269,16 @@ export function createLyricsResolver({ loadYouTubeLyricsText, appleTtml = '' }) 
   };
 }
 
-export const lyricsProviders = Object.freeze(['bini', 'betterlyrics', 'lyricsplus', 'lrclib', 'youtube', 'apple']);
+export const lyricsProviders = Object.freeze([
+  'bini',
+  'betterlyrics',
+  'lyricsplus',
+  'lrclib',
+  'netease',
+  'qqmusic',
+  'youtube',
+  'apple'
+]);
 
 export async function resolveLyricsChain(resolveLyrics, track = {}, providers = lyricsProviders) {
   const order = Array.isArray(providers) ? [...new Set(providers)].filter((id) => lyricsProviders.includes(id)) : lyricsProviders;

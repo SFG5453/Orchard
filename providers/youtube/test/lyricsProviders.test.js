@@ -64,6 +64,35 @@ test('each provider resolves independently and reports its own source', async (t
           assert.ok(String(url).startsWith('https://lyricsplus.binimum.org/v2/lyrics/get?'));
           return Response.json({ lyrics: [{ text: 'Found lyrics', time: 1000, duration: 2000 }] });
         }
+        if (provider === 'netease') {
+          if (String(url) === 'https://music.163.com/weapi/cloudsearch/pc') {
+            return Response.json({
+              code: 200,
+              result: {
+                songs: [{ id: 42, name: 'Song', ar: [{ name: 'Artist' }], al: { name: 'Album' }, dt: 120000 }]
+              }
+            });
+          }
+          assert.equal(String(url), 'https://music.163.com/weapi/song/lyric');
+          return Response.json({ code: 200, lrc: { lyric: '[00:01.00]Found lyrics' } });
+        }
+        if (provider === 'qqmusic') {
+          if (String(url) === 'https://u.y.qq.com/cgi-bin/musicu.fcg') {
+            return Response.json({
+              code: 0,
+              req: {
+                code: 0,
+                data: {
+                  body: {
+                    item_song: [{ mid: 'mid42', songname: 'Song', singer: [{ name: 'Artist' }], albumname: 'Album', interval: 120 }]
+                  }
+                }
+              }
+            });
+          }
+          assert.ok(String(url).startsWith('https://i.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?'));
+          return Response.json({ code: 0, retcode: 0, subcode: 0, lyric: '[00:01.00]Found lyrics' });
+        }
         assert.equal(provider, 'lrclib');
         assert.ok(String(url).startsWith('https://lrclib.net/api/get?'));
         return Response.json({ syncedLyrics: '[00:01.00]Found lyrics' });

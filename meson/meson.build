@@ -568,6 +568,7 @@ youtube_sources = [
   'providers/youtube/src/catalog/artistCatalog.js',
   'providers/youtube/src/catalog/artistGenre.js',
   'providers/youtube/src/catalog/betterLyricsProvider.js',
+  'providers/youtube/src/catalog/chineseLyricsProviders.js',
   'providers/youtube/src/catalog/browseItemNormalizers.js',
   'providers/youtube/src/catalog/browseContinuations.js',
   'providers/youtube/src/catalog/browseHeaders.js',

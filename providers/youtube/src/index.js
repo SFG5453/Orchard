@@ -25,6 +25,7 @@ export * from './auth/youtubeClientSession.js';
 export * from './catalog/artistCatalog.js';
 export * from './catalog/artistGenre.js';
 export * from './catalog/betterLyricsProvider.js';
+export * from './catalog/chineseLyricsProviders.js';
 export * from './catalog/browseItemNormalizers.js';
 export * from './catalog/browseNormalizers.js';
 export * from './catalog/futureAlbums.js';

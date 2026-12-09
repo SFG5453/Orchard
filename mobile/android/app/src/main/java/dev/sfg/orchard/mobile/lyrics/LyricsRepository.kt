@@ -92,6 +92,8 @@ class LyricsRepository(
             LyricsProvider.BETTER_LYRICS -> if (metadata.title.isNotBlank() && metadata.artist.isNotBlank()) fromBetterLyrics(metadata) else emptyList()
             LyricsProvider.LYRICS_PLUS -> if (metadata.title.isNotBlank() && metadata.artist.isNotBlank()) fromLyricsPlus(metadata) else emptyList()
             LyricsProvider.LRCLIB -> fromLrcLib(metadata)
+            LyricsProvider.NETEASE -> ChineseLyricsProviders.fetchNetease(providerHttp, metadata)
+            LyricsProvider.QQ_MUSIC -> ChineseLyricsProviders.fetchQQMusic(providerHttp, metadata)
             LyricsProvider.YOUTUBE -> emptyList()
             LyricsProvider.APPLE -> emptyList()
         }
