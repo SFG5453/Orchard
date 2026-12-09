@@ -107,6 +107,38 @@ class LibraryRepository(
         })
     }
 
+    fun addTrackToPlaylist(playlistId: String, track: Track) = update { current ->
+        val id = playlistId.removePrefix("VL")
+        current.copy(savedPlaylists = current.savedPlaylists.map { saved ->
+            if (saved.id.removePrefix("VL") != id) saved
+            else if (saved.tracks.any { it.id == track.id }) saved
+            else saved.copy(
+                tracks = saved.tracks + track,
+                trackCount = saved.trackCount?.let { it + 1 },
+            )
+        })
+    }
+
+    fun removeTrackFromPlaylist(playlistId: String, videoId: String) =
+        removeTrackFromPlaylist(playlistId, listOf(videoId))
+
+    fun removeTrackFromPlaylist(playlistId: String, videoIds: Collection<String>) = update { current ->
+        val id = playlistId.removePrefix("VL")
+        val targets = videoIds.filter { it.isNotBlank() }.toSet()
+        if (targets.isEmpty()) return@update current
+        current.copy(savedPlaylists = current.savedPlaylists.map { saved ->
+            if (saved.id.removePrefix("VL") != id) saved
+            else {
+                val index = saved.tracks.indexOfFirst { it.id in targets }
+                if (index < 0) saved
+                else {
+                    val updated = saved.tracks.toMutableList().apply { removeAt(index) }
+                    saved.copy(tracks = updated, trackCount = saved.trackCount?.let { (it - 1).coerceAtLeast(0) })
+                }
+            }
+        })
+    }
+
     /** Stores full collection membership after a browse page loads, without changing saved state. */
     fun cacheDetail(detail: BrowseDetail) {
         syncAccountSaved(detail)
