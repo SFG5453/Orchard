@@ -43,15 +43,8 @@ class LyricsRepository(
     /** Plain lyrics from YouTube Music's Lyrics tab, via the provider's `lyrics.youtube`. */
     private val youtubeLyrics: suspend (videoId: String) -> String,
 ) {
-    private data class Metadata(
-        val title: String,
-        val artist: String,
-        val album: String,
-        val durationMs: Long,
-        val videoId: String,
-    )
-
     private val providerHttp = http.newBuilder().callTimeout(PROVIDER_TIMEOUT_SECONDS, TimeUnit.SECONDS).build()
+    private val lyricsPlusHttp = http.newBuilder().callTimeout(LYRICS_PLUS_TIMEOUT_SECONDS, TimeUnit.SECONDS).build()
     private val resolver = LyricsProviderResolver(::fetch)
     private val mutableOverrides = MutableStateFlow<Map<String, LyricsProvider>>(emptyMap())
     val providerOverrides = mutableOverrides.asStateFlow()
@@ -95,16 +88,18 @@ class LyricsRepository(
         if (provider == LyricsProvider.YOUTUBE) return LyricsParser.plain(youtubeLyrics(track.id))
         val metadata = track.lyricsMetadata() ?: return emptyList()
         return when (provider) {
-            LyricsProvider.BINI -> fromBiniLyrics(metadata)
-            LyricsProvider.BETTER_LYRICS -> fromBetterLyrics(metadata)
-            LyricsProvider.LYRICS_PLUS -> fromLyricsPlus(metadata)
+            LyricsProvider.BINI -> if (metadata.title.isNotBlank() && metadata.artist.isNotBlank()) fromBiniLyrics(metadata) else emptyList()
+            LyricsProvider.BETTER_LYRICS -> if (metadata.title.isNotBlank() && metadata.artist.isNotBlank()) fromBetterLyrics(metadata) else emptyList()
+            LyricsProvider.LYRICS_PLUS -> if (metadata.title.isNotBlank() && metadata.artist.isNotBlank()) fromLyricsPlus(metadata) else emptyList()
             LyricsProvider.LRCLIB -> fromLrcLib(metadata)
+            LyricsProvider.NETEASE -> ChineseLyricsProviders.fetchNetease(providerHttp, metadata)
+            LyricsProvider.QQ_MUSIC -> ChineseLyricsProviders.fetchQQMusic(providerHttp, metadata)
             LyricsProvider.YOUTUBE -> emptyList()
             LyricsProvider.APPLE -> emptyList()
         }
     }
 
-    private fun fromBiniLyrics(metadata: Metadata): List<LyricLine> {
+    private fun fromBiniLyrics(metadata: LyricsMetadata): List<LyricLine> {
         val url = "https://lyrics-api.binimum.org/".toHttpUrl().newBuilder()
             .addQueryParameter("track", metadata.title)
             .addQueryParameter("artist", metadata.artist)
@@ -118,7 +113,7 @@ class LyricsRepository(
         return requestText(lyricsUrl.toHttpUrl())?.let(LyricsParser::ttml).orEmpty()
     }
 
-    private fun fromBetterLyrics(metadata: Metadata): List<LyricLine> {
+    private fun fromBetterLyrics(metadata: LyricsMetadata): List<LyricLine> {
         val url = "https://lyrics-api.boidu.dev/getLyrics".toHttpUrl().newBuilder()
             .addQueryParameter("s", metadata.title)
             .addQueryParameter("a", metadata.artist)
@@ -130,44 +125,55 @@ class LyricsRepository(
         return LyricsParser.ttml(ttml)
     }
 
-    private fun fromLyricsPlus(metadata: Metadata): List<LyricLine> {
+    private fun fromLyricsPlus(metadata: LyricsMetadata): List<LyricLine> {
         for (server in LYRICS_PLUS_SERVERS) {
             val url = "$server/v2/lyrics/get".toHttpUrl().newBuilder()
                 .addQueryParameter("title", metadata.title)
                 .addQueryParameter("artist", metadata.artist)
                 .withAlbumAndDuration(metadata, "album", "duration")
                 .build()
-            val lines = runCatching { requestObject(url)?.let(LyricsParser::amPayload).orEmpty() }
+            val lines = runCatching { requestObject(url, lyricsPlusHttp)?.let(LyricsParser::amPayload).orEmpty() }
                 .getOrDefault(emptyList())
             if (lines.isNotEmpty()) return lines
         }
         return emptyList()
     }
 
-    private fun fromLrcLib(metadata: Metadata): List<LyricLine> {
-        val exactUrl = "https://lrclib.net/api/get".toHttpUrl().newBuilder()
-            .addQueryParameter("track_name", metadata.title)
-            .addQueryParameter("artist_name", metadata.artist)
-            .withAlbumAndDuration(metadata, "album_name", "duration")
-            .build()
-        val exact = runCatching { requestObject(exactUrl)?.let(LyricsParser::lrcLib).orEmpty() }
-            .getOrDefault(emptyList())
-        if (exact.isNotEmpty()) return exact
-
-        val searchUrl = "https://lrclib.net/api/search".toHttpUrl().newBuilder()
-            .addQueryParameter("track_name", metadata.title)
-            .addQueryParameter("artist_name", metadata.artist)
-            .build()
-        val search = runCatching { requestArray(searchUrl) }.getOrNull() ?: return emptyList()
-        for (index in 0 until search.length()) {
-            val lines = search.optJSONObject(index)?.let(LyricsParser::lrcLib).orEmpty()
-            if (lines.isNotEmpty()) return lines
+    private fun fromLrcLib(metadata: LyricsMetadata): List<LyricLine> {
+        var fallback: List<LyricLine> = emptyList()
+        if (metadata.title.isNotBlank() && metadata.artist.isNotBlank()) {
+            val exactUrl = "https://lrclib.net/api/get".toHttpUrl().newBuilder()
+                .addQueryParameter("track_name", metadata.title)
+                .addQueryParameter("artist_name", metadata.artist)
+                .withAlbumAndDuration(metadata, "album_name", "duration")
+                .build()
+            val exact = runCatching { requestObject(exactUrl)?.let(LyricsParser::lrcLib).orEmpty() }
+                .getOrDefault(emptyList())
+            if (exact.any { it.startMs != null } || exact.singleOrNull()?.text == "Instrumental") {
+                return exact
+            }
+            if (exact.isNotEmpty()) fallback = exact
         }
-        return emptyList()
+
+        val searchBuilder = "https://lrclib.net/api/search".toHttpUrl().newBuilder()
+        if (metadata.title.isNotBlank() && metadata.artist.isNotBlank()) {
+            searchBuilder.addQueryParameter("track_name", metadata.title)
+            searchBuilder.addQueryParameter("artist_name", metadata.artist)
+            if (metadata.album.isNotBlank()) searchBuilder.addQueryParameter("album_name", metadata.album)
+        } else {
+            searchBuilder.addQueryParameter("q", metadata.title.ifBlank { metadata.artist })
+        }
+        val search = runCatching { requestArray(searchBuilder.build()) }.getOrNull() ?: return fallback
+        val best = LyricsMatching.selectBestLrclibRecord(metadata, search) ?: return fallback
+        val candidate = LyricsParser.lrcLib(best)
+        if (candidate.any { it.startMs != null } || (candidate.isNotEmpty() && fallback.isEmpty())) {
+            return candidate
+        }
+        return fallback
     }
 
     private fun HttpUrl.Builder.withAlbumAndDuration(
-        metadata: Metadata,
+        metadata: LyricsMetadata,
         albumKey: String,
         durationKey: String,
     ): HttpUrl.Builder = apply {
@@ -175,45 +181,39 @@ class LyricsRepository(
         if (metadata.durationMs > 0) addQueryParameter(durationKey, (metadata.durationMs / 1_000).toString())
     }
 
-    private fun requestObject(url: HttpUrl): JSONObject? = requestText(url)?.let(::JSONObject)
-    private fun requestArray(url: HttpUrl): JSONArray? = requestText(url)?.let(::JSONArray)
+    private fun requestObject(url: HttpUrl, client: OkHttpClient = providerHttp): JSONObject? =
+        requestText(url, client)?.let(::JSONObject)
+    private fun requestArray(url: HttpUrl, client: OkHttpClient = providerHttp): JSONArray? =
+        requestText(url, client)?.let(::JSONArray)
 
-    private fun requestText(url: HttpUrl): String? {
+    private fun requestText(url: HttpUrl, client: OkHttpClient = providerHttp): String? {
         val request = Request.Builder().url(url).header("User-Agent", USER_AGENT).build()
-        providerHttp.newCall(request).execute().use { response ->
+        client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) return null
             return response.body.string()
         }
     }
 
-    private fun Track.lyricsMetadata(): Metadata? {
-        val cleanTitle = title.cleanLookupText()
-        val cleanArtist = artist.cleanLookupText()
-        if (cleanTitle.isBlank() || cleanArtist.isBlank()) return null
-        return Metadata(
+    private fun Track.lyricsMetadata(): LyricsMetadata? {
+        val cleanTitle = LyricsMatching.cleanLookupText(title)
+        val cleanArtist = LyricsMatching.cleanLookupText(artist)
+        if (cleanTitle.isBlank() && cleanArtist.isBlank()) return null
+        return LyricsMetadata(
             cleanTitle,
             cleanArtist,
-            album.cleanLookupText().takeUnless { it.isEngagementMetric() }.orEmpty(),
+            LyricsMatching.cleanLookupText(album).takeUnless { it.isEngagementMetric() }.orEmpty(),
             durationMs,
             id,
         )
     }
-
-    private fun String.cleanLookupText(): String = replace(
-        Regex("\\([^)]*(?:official|video|visualizer|lyrics?|audio|remaster|hd|4k)[^)]*\\)", RegexOption.IGNORE_CASE),
-        "",
-    ).replace(
-        Regex("\\[[^]]*(?:official|video|visualizer|lyrics?|audio|remaster|hd|4k)[^]]*]", RegexOption.IGNORE_CASE),
-        "",
-    ).replace(Regex("\\s+-\\s+Topic$", RegexOption.IGNORE_CASE), "")
-        .replace(Regex("\\s+"), " ").trim()
 
     private fun String.isEngagementMetric(): Boolean = contains(
         Regex("\\b(?:plays?|views?|listeners?|subscribers?)\\b", RegexOption.IGNORE_CASE),
     )
 
     private companion object {
-        const val PROVIDER_TIMEOUT_SECONDS = 8L
+        const val PROVIDER_TIMEOUT_SECONDS = 4L
+        const val LYRICS_PLUS_TIMEOUT_SECONDS = 3L
         const val USER_AGENT = "Orchard Android/2.0"
         val LYRICS_PLUS_SERVERS = listOf(
             "https://lyricsplus.binimum.org",
