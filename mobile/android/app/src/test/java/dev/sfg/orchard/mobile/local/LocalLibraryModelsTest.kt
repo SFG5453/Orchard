@@ -108,4 +108,13 @@ class LocalLibraryModelsTest {
         assertEquals(listOf(a, b), sources)
         assertEquals(LocalCollage.key(sources), LocalCollage.key(sources))
     }
+
+    @Test
+    fun `semicolon separated artists become separate credits`() {
+        val track = song("local:2").copy(artist = "Tyler, The Creator; Teezo Touchdown").toTrack()
+        assertEquals(listOf("Tyler, The Creator", "Teezo Touchdown"), track.artists.map { it.name })
+        assertEquals("Tyler, The Creator, Teezo Touchdown", track.artist)
+        assertEquals(listOf("A", "B"), splitLocalArtists("A" + Char(0) + "B; a"))
+        assertEquals("Unknown artist", song("local:3").copy(artist = " ; ").toTrack().artist)
+    }
 }

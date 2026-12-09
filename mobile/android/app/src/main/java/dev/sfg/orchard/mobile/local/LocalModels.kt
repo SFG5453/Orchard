@@ -19,6 +19,7 @@
 
 package dev.sfg.orchard.mobile.local
 
+import dev.sfg.orchard.mobile.model.Artist
 import dev.sfg.orchard.mobile.model.LOCAL_SOURCE
 import dev.sfg.orchard.mobile.model.Playlist
 import dev.sfg.orchard.mobile.model.Track
@@ -105,21 +106,35 @@ fun localTrackId(uri: String): String {
 
 fun formatLocalFileUri(path: String): String = if (path.isBlank()) "" else "file://$path"
 
+/**
+ * The artists an artist tag credits. Tags separate them with ";" or ID3v2.4's NUL; commas are
+ * left alone because names such as "Tyler, The Creator" contain them.
+ */
+fun splitLocalArtists(tag: String): List<String> =
+    tag.split(';', '\u0000').map(String::trim).filter(String::isNotEmpty).distinctBy { it.lowercase() }
+
+/** An artist tag as one display line, joined the way online tracks join their artists. */
+fun localArtistLine(tag: String): String = splitLocalArtists(tag).joinToString(", ")
+
 /** The provider-neutral track the rest of the app plays, queues and displays. */
-fun LocalSong.toTrack(): Track = Track(
-    id = id,
-    title = title,
-    artist = artist.ifBlank { "Unknown artist" },
-    album = album,
-    albumId = localAlbumId(this),
-    artworkUrl = formatLocalFileUri(coverPath),
-    animatedArtworkUrl = formatLocalFileUri(animatedPath),
-    durationMs = durationMs,
-    playbackSource = LOCAL_SOURCE,
-    localUri = uri,
-    localBitrateKbps = bitrateKbps,
-    codec = mimeType.substringAfter('/', "").removePrefix("x-"),
-)
+fun LocalSong.toTrack(): Track {
+    val names = splitLocalArtists(artist)
+    return Track(
+        id = id,
+        title = title,
+        artist = names.joinToString(", ").ifBlank { "Unknown artist" },
+        artists = names.map { Artist(id = "", name = it) },
+        album = album,
+        albumId = localAlbumId(this),
+        artworkUrl = formatLocalFileUri(coverPath),
+        animatedArtworkUrl = formatLocalFileUri(animatedPath),
+        durationMs = durationMs,
+        playbackSource = LOCAL_SOURCE,
+        localUri = uri,
+        localBitrateKbps = bitrateKbps,
+        codec = mimeType.substringAfter('/', "").removePrefix("x-"),
+    )
+}
 
 /**
  * A playlist kept on this phone, shaped like a saved one so shared cards and the playlist picker can
