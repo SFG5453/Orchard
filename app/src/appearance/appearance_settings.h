@@ -31,6 +31,7 @@ class AppearanceSettings final : public QObject {
     Q_PROPERTY(QString layoutStyle READ layoutStyle WRITE setLayoutStyle NOTIFY changed)
     // Immersive background render quality: low, medium or high.
     Q_PROPERTY(QString backgroundQuality READ backgroundQuality WRITE setBackgroundQuality NOTIFY changed)
+    Q_PROPERTY(bool keepBackgroundAnimating READ keepBackgroundAnimating WRITE setKeepBackgroundAnimating NOTIFY changed)
     Q_PROPERTY(double uiScale READ uiScale WRITE setUiScale NOTIFY changed)
     // Enlarges screens the system leaves at 100% when they are larger than 1080p.
     Q_PROPERTY(bool autoUiScale READ autoUiScale WRITE setAutoUiScale NOTIFY changed)
@@ -88,6 +89,7 @@ public:
     bool animatedArtworkEnabled() const { return m_animatedArtwork; }
     bool animatedCollageEnabled() const { return m_animatedCollage; }
     bool pauseArtworkInBackground() const { return m_pauseArtworkInBackground; }
+    bool keepBackgroundAnimating() const { return m_keepBackgroundAnimating; }
     QStringList mirrorOrder() const { return m_mirrorOrder; }
     QVariantList availableMirrors() const;
     QString accentMode() const { return m_accentMode; }
@@ -124,6 +126,7 @@ public:
     void setAnimatedArtworkEnabled(bool value);
     void setAnimatedCollageEnabled(bool value);
     void setPauseArtworkInBackground(bool value);
+    void setKeepBackgroundAnimating(bool value);
     void setMirrorOrder(const QStringList &value);
     void setAccentMode(const QString &value);
     void setAccentColor(const QColor &value);
@@ -178,6 +181,8 @@ private:
     bool m_animatedCollage{false};
     // Off keeps loops running while the window is unfocused or reported as covered.
     bool m_pauseArtworkInBackground{true};
+    // Keeps the immersive background at full rate while unfocused but still visible.
+    bool m_keepBackgroundAnimating{false};
     // Mirror order: because if one mirror stumbles, the other one better catch the falling MP4.
     QStringList m_mirrorOrder{QStringLiteral("m8tec"), QStringLiteral("boidu"), QStringLiteral("spotify")};
     // "custom" uses m_accentColor; "artwork" follows the playing cover and falls back to it.

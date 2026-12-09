@@ -43,6 +43,7 @@ AppearanceSectionForm {
     saturation: OrchardAppearance.saturation
     brightness: OrchardAppearance.brightness
     backgroundQuality: OrchardAppearance.backgroundQuality
+    keepBackgroundAnimating: OrchardAppearance.keepBackgroundAnimating
     speedText: OrchardAppearance.speed.toFixed(2) + "×"
 
     layoutPicker.onPicked: value => OrchardAppearance.layoutStyle = value
@@ -64,6 +65,7 @@ AppearanceSectionForm {
     resetOrderButton.onClicked: OrchardAppearance.resetMirrorOrder()
     immersiveSwitch.onToggled: OrchardAppearance.immersiveBackground = immersiveSwitch.checked
     backgroundQualityPicker.onPicked: value => OrchardAppearance.backgroundQuality = value
+    keepAnimatingSwitch.onToggled: OrchardAppearance.keepBackgroundAnimating = keepAnimatingSwitch.checked
 
     speedSlider.onMoved: function(value) { OrchardAppearance.speed = value; }
     intensitySlider.onMoved: function(value) { OrchardAppearance.intensity = value; }

@@ -73,10 +73,11 @@ public:
     [[nodiscard]] bool unfocused() const { return m_unfocused; }
     // Idle, or unfocused outside fullscreen. Drives the immersive background frame rate.
     [[nodiscard]] bool backgroundIdle() const { return m_backgroundIdle; }
-    // When looping artwork should pause: backgroundIdle, or only minimized/hidden when the
+    // When looping artwork should pause: unfocused or idle, or only minimized/hidden when the
     // listener keeps artwork running in the background.
     [[nodiscard]] bool artworkIdle() const { return m_artworkIdle; }
     void setPauseArtworkInBackground(bool value);
+    void setKeepBackgroundAnimating(bool value);
     // True where fullscreenExited fires once the exit animation ends (macOS).
     [[nodiscard]] bool reportsFullscreenExit() const;
 
@@ -117,9 +118,12 @@ private:
     bool m_idle{false};
     bool m_unfocused{false};
     bool m_backgroundIdle{false};
+    // Unfocused or idle, ignoring keepBackgroundAnimating; drives the artwork pause.
+    bool m_inBackground{false};
     // Minimized, hidden or unexposed; ignores focus and the occlusion heuristic.
     bool m_hidden{false};
     bool m_pauseArtworkInBackground{true};
+    bool m_keepBackgroundAnimating{false};
     bool m_artworkIdle{false};
     bool m_enabled{true};
     bool m_showWindowButtons{true};
