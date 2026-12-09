@@ -19,6 +19,7 @@
 
 import { collectPlaylistOptions, findPlaylistSetVideoId } from '../catalog/playlistMutations.js';
 import { createBrowseRequest, playlistPage } from './catalog.js';
+import { defaultWebClientVersion, youtubeOrigin } from './catalogRequest.js';
 import { resolveAudioVersion } from './playback.js';
 
 function clean(value) {
@@ -116,6 +117,15 @@ export function createRuntimeLibrary(fetchImpl = globalThis.fetch) {
   const requestFor = (payload) => createBrowseRequest(payload.session || {}, {}, fetchImpl);
   const playlistRequestsFor = (payload) => playlistOrigins.map((origin) =>
     createBrowseRequest(payload.session || {}, { origin }, fetchImpl));
+  const playlistPickerRequestsFor = (payload) => [
+    createBrowseRequest(payload.session || {}, {
+      origin: youtubeOrigin,
+      clientName: 'WEB',
+      clientNumber: '1',
+      clientVersion: defaultWebClientVersion
+    }, fetchImpl),
+    createBrowseRequest(payload.session || {}, { origin: 'https://music.youtube.com' }, fetchImpl)
+  ];
 
   return {
     likeStatus: async (payload = {}) => {
@@ -138,7 +148,7 @@ export function createRuntimeLibrary(fetchImpl = globalThis.fetch) {
     playlistTargets: async (payload = {}) => {
       const videoId = await targetVideoId(payload, fetchImpl);
       try {
-        return { videoId, playlists: await addToPlaylistOptions(playlistRequestsFor(payload), videoId) };
+        return { videoId, playlists: await addToPlaylistOptions(playlistPickerRequestsFor(payload), videoId) };
       } catch (error) {
         throw writeError(error, 'Could not load your playlists.');
       }
@@ -150,10 +160,12 @@ export function createRuntimeLibrary(fetchImpl = globalThis.fetch) {
       const videoId = await targetVideoId(payload, fetchImpl);
       const requests = playlistRequestsFor(payload);
       try {
-        const options = await addToPlaylistOptions(requests, videoId).catch(() => []);
-        const target = options.find((item) => item.id === id);
-        if (target?.containsTrack) throw new Error('This song is already in that playlist.');
-        if (options.length && !target) throw new Error('This playlist cannot be edited.');
+        if (!payload.skipDuplicateCheck) {
+          const options = await addToPlaylistOptions(playlistPickerRequestsFor(payload), videoId).catch(() => []);
+          const target = options.find((item) => item.id === id);
+          if (target?.containsTrack) throw new Error('This song is already in that playlist.');
+          if (options.length && !target) throw new Error('This playlist cannot be edited.');
+        }
         const data = await requests[0]({
           playlistId: id,
           actions: [{ action: 'ACTION_ADD_VIDEO', addedVideoId: videoId, dedupeOption: 'DEDUPE_OPTION_SKIP' }]
