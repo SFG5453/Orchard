@@ -22,24 +22,17 @@
 import { parseAmLyricsTtml, parseAmLyricsPayload, normalizeAmLyricsLines, parseLocalLyrics } from './lyricsParsers.js';
 import { queryString } from '../shared/queryString.js';
 import { resolveBetterLyrics } from './betterLyricsProvider.js';
+import { cleanLookupText, selectBestLrclibRecord } from './lyricsMatching.js';
 
 const lrclibBaseUrl = 'https://lrclib.net/api';
-const amLyricsFetchTimeoutMs = 8000;
+const amLyricsFetchTimeoutMs = 4000;
+const lyricsPlusMirrorTimeoutMs = 3000;
 const amLyricsServers = [
   'https://lyricsplus.binimum.org',
   'https://lyricsplus-seven.vercel.app',
   'https://lyricsplus.prjktla.workers.dev',
   'https://lyrics-plus-backend.vercel.app'
 ];
-
-function lyricsLookupText(value = '') {
-  return String(value || '')
-    .replace(/\([^)]*(official|video|visualizer|lyrics?|audio|remaster|hd|4k)[^)]*\)/gi, '')
-    .replace(/\[[^\]]*(official|video|visualizer|lyrics?|audio|remaster|hd|4k)[^\]]*\]/gi, '')
-    .replace(/\s+-\s+Topic$/i, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
 
 function lyricsDurationMs(track = {}) {
   let seconds = Number(track.durationSeconds || 0);
@@ -50,28 +43,16 @@ function lyricsDurationMs(track = {}) {
 }
 
 function lyricsMetadata(track = {}) {
-  const title = lyricsLookupText(track.title);
-  const artist = lyricsLookupText(track.artist || track.artists?.[0] || '');
-  if (!title || !artist) return null;
+  const title = cleanLookupText(track.title);
+  const artist = cleanLookupText(track.artist || track.artists?.[0] || '');
+  if (!title && !artist) return null;
 
   return {
     title,
     artist,
-    album: lyricsLookupText(track.album) || '',
+    album: cleanLookupText(track.album) || '',
     durationMs: lyricsDurationMs(track),
     videoId: String(track.id || '').trim()
-  };
-}
-
-function lyricsQuery(track = {}) {
-  const metadata = lyricsMetadata(track);
-  if (!metadata) return null;
-
-  return {
-    track_name: metadata.title,
-    artist_name: metadata.artist,
-    album_name: metadata.album || undefined,
-    duration: metadata.durationMs
   };
 }
 
@@ -120,7 +101,7 @@ async function resolveLyricsPlusLyrics(metadata) {
 
   for (const base of amLyricsServers) {
     try {
-      const response = await fetchWithTimeout(`${base}/v2/lyrics/get?${query}`);
+      const response = await fetchWithTimeout(`${base}/v2/lyrics/get?${query}`, {}, lyricsPlusMirrorTimeoutMs);
       if (!response.ok) continue;
 
       const lines = parseAmLyricsPayload(await response.json());
@@ -181,26 +162,46 @@ function normalizeLyricsResult(result) {
 }
 
 async function resolveLrclibLyrics(track = {}) {
-  const query = lyricsQuery(track);
-  if (!query) return { status: 'unavailable', mode: '', lines: [], source: 'lrclib' };
+  const metadata = lyricsMetadata(track);
+  if (!metadata) return { status: 'unavailable', mode: '', lines: [], source: 'lrclib' };
 
-  const duration = query.duration ? query.duration / 1000 : undefined;
-  try {
-    return normalizeLyricsResult(await lrclibRequest('get', { ...query, duration }));
-  } catch {
+  const duration = metadata.durationMs ? Math.round(metadata.durationMs / 1000) : undefined;
+  let fallback = { status: 'unavailable', mode: '', lines: [], source: 'lrclib' };
+
+  if (metadata.title && metadata.artist) {
     try {
-      const search = await lrclibRequest('search', {
-        track_name: query.track_name,
-        artist_name: query.artist_name,
+      const exact = normalizeLyricsResult(await lrclibRequest('get', {
+        track_name: metadata.title,
+        artist_name: metadata.artist,
+        album_name: metadata.album || undefined,
         duration
-      });
-      const firstWithLyrics = (Array.isArray(search) ? search : [])
-        .find((item) => item.syncedLyrics || item.plainLyrics || item.instrumental);
-      return normalizeLyricsResult(firstWithLyrics);
+      }));
+      if (exact.status === 'ready' && (exact.mode === 'synced' || exact.lines[0]?.text === 'Instrumental')) {
+        return exact;
+      }
+      if (exact.status === 'ready') fallback = exact;
     } catch {
-      return { status: 'unavailable', mode: '', lines: [], source: 'lrclib' };
     }
   }
+
+  try {
+    const searchParams = metadata.title && metadata.artist
+      ? {
+          track_name: metadata.title,
+          artist_name: metadata.artist,
+          album_name: metadata.album || undefined
+        }
+      : { q: metadata.title || metadata.artist };
+    const search = await lrclibRequest('search', searchParams);
+    const best = selectBestLrclibRecord(metadata, search);
+    const candidate = normalizeLyricsResult(best);
+    if (candidate.status === 'ready' && (candidate.mode === 'synced' || fallback.status !== 'ready')) {
+      return candidate;
+    }
+  } catch {
+  }
+
+  return fallback;
 }
 
 // Lyrics: the only part of a song everyone is confident about until the chorus.
@@ -243,7 +244,7 @@ export function createLyricsResolver({ loadYouTubeLyricsText, appleTtml = '' }) 
       return { status: 'unavailable', mode: '', lines: [], source: 'apple' };
     }
     const metadata = lyricsMetadata(track);
-    if (metadata) {
+    if (metadata && metadata.title && metadata.artist) {
       try {
         let lines = [];
         if (provider === 'bini') lines = await resolveBiniLyrics(metadata);
@@ -263,13 +264,17 @@ export const lyricsProviders = Object.freeze(['bini', 'betterlyrics', 'lyricsplu
 
 export async function resolveLyricsChain(resolveLyrics, track = {}, providers = lyricsProviders) {
   const order = Array.isArray(providers) ? [...new Set(providers)].filter((id) => lyricsProviders.includes(id)) : lyricsProviders;
+  let plainFallback = null;
   for (const provider of order) {
     try {
       const data = await resolveLyrics(track, provider);
-      if (data?.status === 'ready' && data.lines?.length > 0) return data;
+      if (data?.status === 'ready' && data.lines?.length > 0) {
+        if (data.mode === 'synced' || order.length === 1) return data;
+        if (!plainFallback) plainFallback = data;
+      }
     } catch {
       // A provider failure is handled the same as an unavailable result.
     }
   }
-  return { status: 'unavailable', mode: '', lines: [], source: '' };
+  return plainFallback || { status: 'unavailable', mode: '', lines: [], source: '' };
 }

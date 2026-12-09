@@ -575,6 +575,7 @@ youtube_sources = [
   'providers/youtube/src/catalog/futureAlbums.js',
   'providers/youtube/src/catalog/innertubeParserErrors.js',
   'providers/youtube/src/catalog/libraryFeed.js',
+  'providers/youtube/src/catalog/lyricsMatching.js',
   'providers/youtube/src/catalog/lyricsResolver.js',
   'providers/youtube/src/catalog/lyricsParsers.js',
   'providers/youtube/src/catalog/mainFeeds.js',

@@ -4,7 +4,7 @@ import { createLyricsResolver, lyricsProviders, resolveLyricsChain } from '../sr
 
 const track = { id: 'abcdefghijk', title: 'Song', artist: 'Artist', album: 'Album', durationSeconds: 120 };
 const ttml = '<tt xmlns="http://www.w3.org/ns/ttml"><body><div><p begin="1s" end="3s">Found lyrics</p></div></body></tt>';
-const ready = (source) => ({ status: 'ready', mode: 'unsynced', lines: [{ text: source }], source });
+const ready = (source) => ({ status: 'ready', mode: 'synced', lines: [{ text: source, startTime: 1 }], source });
 
 test('custom order uses the first successful provider and never calls disabled providers', async () => {
   const called = [];

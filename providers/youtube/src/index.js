@@ -30,6 +30,7 @@ export * from './catalog/browseNormalizers.js';
 export * from './catalog/futureAlbums.js';
 export * from './catalog/innertubeParserErrors.js';
 export * from './catalog/libraryFeed.js';
+export * from './catalog/lyricsMatching.js';
 export * from './catalog/lyricsResolver.js';
 export * from './catalog/mainFeeds.js';
 export * from './catalog/musicBrowse.js';
