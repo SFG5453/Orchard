@@ -452,6 +452,7 @@ int main(int argc, char *argv[]) {
     macMenus.setWindow(window);
 #endif
     windowState.setWindow(window);
+    windowState.restoreAndShow();
 #ifdef Q_OS_WIN
     systemMedia.start(window->winId());
 #else

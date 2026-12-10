@@ -48,7 +48,7 @@ SystemTray::SystemTray(PlaybackController *playback, AuthManager *auth, QObject 
     m_settings.beginGroup(QStringLiteral("tray"));
     m_closeToTray = m_settings.value(QStringLiteral("closeToTray"), stranded.isValid() ? stranded : false).toBool();
 
-    if (!QSystemTrayIcon::isSystemTrayAvailable())
+    if (!m_playback || !m_auth || !QSystemTrayIcon::isSystemTrayAvailable())
         return;
 
     // Quit is always explicit, so a hidden main window never ends the session.
@@ -112,17 +112,42 @@ void SystemTray::setWindow(QWindow *window)
     if (m_window)
         disconnect(m_window, nullptr, this, nullptr);
     m_window = window;
-    if (m_window)
+    m_restoreMaximized = false;
+    if (m_window) {
         connect(m_window, &QWindow::visibleChanged, this, &SystemTray::refresh);
+        connect(m_window, &QWindow::visibilityChanged, this, &SystemTray::trackWindowState);
+        connect(m_window, &QWindow::windowStateChanged, this, &SystemTray::trackWindowState);
+        trackWindowState();
+    }
     refresh();
+}
+
+void SystemTray::trackWindowState()
+{
+    if (!m_window)
+        return;
+    const QWindow::Visibility visibility = m_window->visibility();
+    if (visibility == QWindow::Maximized)
+        m_restoreMaximized = true;
+    else if (visibility == QWindow::Windowed)
+        m_restoreMaximized = false;
 }
 
 void SystemTray::showWindow()
 {
     if (!m_window)
         return;
-    m_window->setWindowStates(m_window->windowStates() & ~Qt::WindowMinimized);
-    m_window->show();
+    const Qt::WindowStates states = m_window->windowStates();
+    if (states.testFlag(Qt::WindowFullScreen)) {
+        m_window->setWindowStates(states & ~Qt::WindowMinimized);
+        m_window->showFullScreen();
+    } else if (m_restoreMaximized || states.testFlag(Qt::WindowMaximized)) {
+        m_window->setWindowStates((states & ~Qt::WindowMinimized) | Qt::WindowMaximized);
+        m_window->showMaximized();
+    } else {
+        m_window->setWindowStates(states & ~Qt::WindowMinimized);
+        m_window->showNormal();
+    }
     m_window->raise();
     m_window->requestActivate();
 }

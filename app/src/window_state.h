@@ -67,6 +67,7 @@ public:
     [[nodiscard]] int availableWidth() const;
     [[nodiscard]] int availableHeight() const;
     void setWindow(QWindow *window);
+    void restoreAndShow();
     // True when the window is hidden, minimized, or reported as covered by the platform.
     [[nodiscard]] bool idle() const { return m_idle; }
     // True once the app has stayed unfocused past a short grace.
@@ -97,7 +98,10 @@ protected:
 
 private:
     void watchScreen(QScreen *screen);
+    void onGeometryChanged();
+    void onVisibilityChanged();
     void save();
+    void flushSave();
     void updateState();
     void setIdle(bool value);
     void setUnfocused(bool value);
@@ -128,6 +132,7 @@ private:
     bool m_enabled{true};
     bool m_showWindowButtons{true};
     bool m_systemTitleBar{true};
+    bool m_restoring{false};
     int m_width{1360};
     int m_height{820};
     bool m_maximized{false};

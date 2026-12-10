@@ -19,8 +19,10 @@
 
 #include "window_state.h"
 
+#include <QCoreApplication>
 #include <QEvent>
 #include <QGuiApplication>
+#include <QRect>
 #include <QScreen>
 #include <QWindow>
 
@@ -34,6 +36,13 @@ constexpr int kDefaultWidth = 1360;
 constexpr int kDefaultHeight = 820;
 // Keeps the background animating while alt-tab previews the window.
 constexpr int kUnfocusedGraceMs = 2500;
+
+bool isNormalWindow(const QWindow *window)
+{
+    return window && window->visibility() == QWindow::Windowed
+        && window->windowStates() == Qt::WindowNoState
+        && window->width() > 0 && window->height() > 0;
+}
 }
 
 WindowState::WindowState(QObject *parent) : QObject(parent)
@@ -51,6 +60,7 @@ WindowState::WindowState(QObject *parent) : QObject(parent)
     m_saveTimer.setSingleShot(true);
     m_saveTimer.setInterval(400);
     connect(&m_saveTimer, &QTimer::timeout, this, &WindowState::save);
+    connect(qGuiApp, &QCoreApplication::aboutToQuit, this, &WindowState::flushSave);
 
     m_unfocusedTimer.setSingleShot(true);
     m_unfocusedTimer.setInterval(kUnfocusedGraceMs);
@@ -65,7 +75,7 @@ void WindowState::setEnabled(bool value)
         return;
     m_enabled = value;
     m_settings.setValue(QStringLiteral("window/remember"), value);
-    if (value)
+    if (value && m_window)
         save();
     emit enabledChanged();
 }
@@ -91,15 +101,18 @@ void WindowState::setSystemTitleBar(bool value)
 
 void WindowState::setWindow(QWindow *window)
 {
+    if (m_window) {
+        m_window->removeEventFilter(this);
+        disconnect(m_window, nullptr, this, nullptr);
+    }
     m_window = window;
     if (!window)
         return;
     watchScreen(window->screen());
     connect(window, &QWindow::screenChanged, this, &WindowState::watchScreen);
-    const auto schedule = [this] { m_saveTimer.start(); };
-    connect(window, &QWindow::widthChanged, this, schedule);
-    connect(window, &QWindow::heightChanged, this, schedule);
-    connect(window, &QWindow::visibilityChanged, this, schedule);
+    connect(window, &QWindow::widthChanged, this, &WindowState::onGeometryChanged);
+    connect(window, &QWindow::heightChanged, this, &WindowState::onGeometryChanged);
+    connect(window, &QWindow::visibilityChanged, this, &WindowState::onVisibilityChanged);
     connect(window, &QWindow::visibilityChanged, this, &WindowState::updateState);
     connect(window, &QWindow::visibleChanged, this, &WindowState::updateState);
     window->installEventFilter(this);
@@ -118,7 +131,48 @@ void WindowState::setWindow(QWindow *window)
     updateState();
 }
 
-WindowState::~WindowState() = default;
+void WindowState::restoreAndShow()
+{
+    if (!m_window)
+        return;
+    QScreen *screen = m_window->screen() ? m_window->screen() : qGuiApp->primaryScreen();
+    int width = m_width;
+    int height = m_height;
+    if (screen) {
+        const QRect available = screen->availableGeometry();
+        if (available.width() > 0)
+            width = qMin(width, available.width());
+        if (available.height() > 0)
+            height = qMin(height, available.height());
+    }
+    const int minWidth = m_window->minimumWidth();
+    const int minHeight = m_window->minimumHeight();
+    if (minWidth > 0)
+        width = qMax(width, minWidth);
+    if (minHeight > 0)
+        height = qMax(height, minHeight);
+
+    m_restoring = true;
+    m_window->resize(width, height);
+#ifdef Q_OS_WIN
+    // Apply native snap/maximize styles before showing a frameless window maximized.
+    if (!m_systemTitleBar) {
+        m_window->create();
+        m_snap.setActive(true);
+    }
+#endif
+    if (m_maximized)
+        m_window->showMaximized();
+    else
+        m_window->showNormal();
+    m_restoring = false;
+}
+
+WindowState::~WindowState()
+{
+    if (m_saveTimer.isActive())
+        flushSave();
+}
 
 bool WindowState::reportsFullscreenExit() const
 {
@@ -141,12 +195,40 @@ int WindowState::availableHeight() const
 
 void WindowState::watchScreen(QScreen *screen)
 {
+    if (screen == m_screen)
+        return;
     disconnect(m_screenGeometryConnection);
     m_screen = screen;
     if (screen)
         m_screenGeometryConnection = connect(screen, &QScreen::availableGeometryChanged,
                                             this, &WindowState::availableGeometryChanged);
     emit availableGeometryChanged();
+}
+
+void WindowState::onGeometryChanged()
+{
+    if (!m_enabled || !isNormalWindow(m_window) || m_restoring)
+        return;
+    m_saveTimer.start();
+}
+
+void WindowState::onVisibilityChanged()
+{
+    if (!m_enabled || !m_window || m_restoring)
+        return;
+    const QWindow::Visibility visibility = m_window->visibility();
+    if (visibility == QWindow::Maximized) {
+        m_maximized = true;
+        m_saveTimer.start();
+    } else if (isNormalWindow(m_window)) {
+        m_maximized = false;
+        m_saveTimer.start();
+    } else if (visibility == QWindow::Hidden && !m_maximized && m_saveTimer.isActive()
+               && m_window->windowStates() == Qt::WindowNoState
+               && m_window->width() > 0 && m_window->height() > 0) {
+        m_width = m_window->width();
+        m_height = m_window->height();
+    }
 }
 
 bool WindowState::eventFilter(QObject *watched, QEvent *event)
@@ -230,13 +312,28 @@ void WindowState::syncArtworkIdle()
 
 void WindowState::save()
 {
-    if (!m_enabled || !m_window)
+    if (!m_enabled)
         return;
-    const bool maximized = m_window->visibility() == QWindow::Maximized;
-    m_settings.setValue(QStringLiteral("window/maximized"), maximized);
-    // Keep the last normal size while maximized or fullscreen so restore returns to it.
-    if (m_window->visibility() == QWindow::Windowed) {
-        m_settings.setValue(QStringLiteral("window/width"), m_window->width());
-        m_settings.setValue(QStringLiteral("window/height"), m_window->height());
+    if (m_window) {
+        const QWindow::Visibility visibility = m_window->visibility();
+        if (visibility == QWindow::Maximized) {
+            m_maximized = true;
+        } else if (isNormalWindow(m_window)) {
+            m_maximized = false;
+            m_width = m_window->width();
+            m_height = m_window->height();
+        }
     }
+    m_settings.setValue(QStringLiteral("window/maximized"), m_maximized);
+    m_settings.setValue(QStringLiteral("window/width"), m_width);
+    m_settings.setValue(QStringLiteral("window/height"), m_height);
+}
+
+void WindowState::flushSave()
+{
+    if (m_saveTimer.isActive()) {
+        m_saveTimer.stop();
+        save();
+    }
+    m_settings.sync();
 }
