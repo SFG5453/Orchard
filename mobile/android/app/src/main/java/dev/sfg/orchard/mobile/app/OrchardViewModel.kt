@@ -91,6 +91,7 @@ class OrchardViewModel(application: Application) : AndroidViewModel(application)
             is PlaybackTarget.Remote -> remoteSnapshot
         }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, PlaybackSnapshot())
+    private val queueArtwork = QueueArtworkProjection()
     val playback: StateFlow<PlaybackSnapshot> = combine(
         targetPlayback,
         nowPlaying.artwork,
@@ -106,7 +107,7 @@ class OrchardViewModel(application: Application) : AndroidViewModel(application)
         snapshot.copy(
             currentTrack = track.withArtwork(matchingArtwork).copy(artists = matchingArtists.ifEmpty { track.artists }),
             // A mix presents the next song from the queue before it is current.
-            queue = snapshot.queue.withArtwork(upcoming?.takeIf { it.trackId != track.id }),
+            queue = queueArtwork.project(snapshot.queue, upcoming?.takeIf { it.trackId != track.id }),
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, PlaybackSnapshot())
     /** [playback] minus its clock: emits on track, queue or transport changes, never on a tick. */
@@ -246,6 +247,9 @@ class OrchardViewModel(application: Application) : AndroidViewModel(application)
         showWarning = { showWarning(it) }, openDetail = ::openDetail, station = stationQueue,
     )
     private val accountLinks = AccountLinks(graph, viewModelScope) { showWarning(it) }
+    internal val libraryTools = LibraryToolsController(graph, viewModelScope, local, targets) { tracks, title ->
+        launcher.playAll(tracks, contextTitle = title)
+    }
 
     val updateState: StateFlow<UpdateState> = graph.updates.state
     val releaseNotes = graph.releaseNotes

@@ -145,6 +145,10 @@ class LocalPlaybackController(
     }
 
     fun addToQueue(track: Track) = withController { it.addMediaItem(MediaItemMapper.toMediaItem(track)) }
+    fun addToQueue(tracks: List<Track>) = withController { player ->
+        val items = tracks.filter { it.id.isNotBlank() }.map(MediaItemMapper::toMediaItem)
+        if (items.isNotEmpty()) player.addMediaItems(items)
+    }
     fun remove(index: Int) = withController { if (index in 0 until it.mediaItemCount) it.removeMediaItem(index) }
     fun move(from: Int, to: Int) = withController {
         if (from in 0 until it.mediaItemCount && to in 0 until it.mediaItemCount) it.moveMediaItem(from, to)
@@ -199,6 +203,7 @@ class LocalPlaybackController(
     }
     fun setVolume(volume: Float) = withController { it.volume = volume.coerceIn(0.0f, 1.0f) }
     fun setShuffle(enabled: Boolean) = withController { it.shuffleModeEnabled = enabled }
+    fun shuffleUpcoming() = withController { it.sendCustomCommand(OrchardSessionCallback.COMMAND_SHUFFLE_UPCOMING, Bundle.EMPTY) }
     fun setRepeatMode(mode: RepeatMode) = withController {
         it.repeatMode = when (mode) {
             RepeatMode.OFF -> Player.REPEAT_MODE_OFF
@@ -206,7 +211,11 @@ class LocalPlaybackController(
             RepeatMode.ONE -> Player.REPEAT_MODE_ONE
         }
     }
-    fun replaceUpcoming(tracks: List<Track>, contextTitle: String? = null) = withController { player ->
+    fun replaceUpcoming(
+        tracks: List<Track>,
+        contextTitle: String? = null,
+        preserveOrderAndDuplicates: Boolean = false,
+    ) = withController { player ->
         if (contextTitle != null) {
             player.setPlaylistMetadata(MediaMetadata.Builder().setTitle(contextTitle).build())
         }
@@ -219,14 +228,15 @@ class LocalPlaybackController(
         // Callers compute this tail from a snapshot, and the player may have advanced since: a
         // track that was upcoming when the list was built can be the current one by the time it
         // arrives. Writing it back unfiltered queues that track directly behind itself.
-        val played = (0..current.coerceAtMost(total - 1))
-            .mapTo(mutableSetOf()) { player.getMediaItemAt(it).mediaId }
-        val newMediaItems = tracks
-            .filter { it.id.isNotBlank() && it.id !in played }
-            .distinctBy(Track::id)
-            .map(MediaItemMapper::toMediaItem)
-        player.removeMediaItems(from, total)
-        player.addMediaItems(from, newMediaItems)
+        val playable = tracks.filter { it.id.isNotBlank() }
+        val replacement = if (preserveOrderAndDuplicates) {
+            playable
+        } else {
+            val played = (0..current.coerceAtMost(total - 1))
+                .mapTo(mutableSetOf()) { player.getMediaItemAt(it).mediaId }
+            playable.filterNot { it.id in played }.distinctBy(Track::id)
+        }
+        player.replaceMediaItems(from, total, replacement.map(MediaItemMapper::toMediaItem))
     }
 
     /**

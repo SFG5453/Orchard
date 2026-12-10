@@ -29,7 +29,7 @@ import androidx.core.content.ContextCompat
 import dev.sfg.orchard.mobile.model.CatalogJson
 import dev.sfg.orchard.mobile.playback.OrchardPlaybackService
 
-class OrchardPlayerWidgetProvider : AppWidgetProvider() {
+open class OrchardPlayerWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(
         context: Context,
         appWidgetManager: AppWidgetManager,

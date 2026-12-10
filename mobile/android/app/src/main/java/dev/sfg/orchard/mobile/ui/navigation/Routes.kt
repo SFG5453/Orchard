@@ -25,6 +25,7 @@ object Routes {
     // Nav tab marker only; search is an overlay with no destination in the graph.
     const val SEARCH = "search"
     const val LIBRARY = "library"
+    const val LISTENING = "listening"
     const val SETTINGS = "settings"
     const val SETTINGS_HOME_LAYOUT = "settings-home-layout"
     const val NOW_PLAYING = "now-playing"

@@ -28,6 +28,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
+import dev.sfg.orchard.mobile.testutil.withTestLocale
 
 class ProviderModelsTest {
     @Test fun `album detail retains credited artists`() {
@@ -80,7 +82,7 @@ class ProviderModelsTest {
         assertNull(JSONObject("""{"id":null,"browseId":null,"title":"Nothing"}""").providerItem())
     }
 
-    @Test fun `library playlist tiles keep the provider track count`() {
+    @Test fun `library playlist tiles keep the provider track count`() = withTestLocale(Locale.US) {
         fun tile(subtitle: String, itemCount: String) = JSONObject("""{"browseId":"VLPLx","type":"playlist","title":"T",
             "subtitle":"$subtitle","itemCount":"$itemCount"}""").providerItem() as CatalogItem.Collection
         val mine = tile("mari • 1,035 tracks", "1,035 tracks").playlist

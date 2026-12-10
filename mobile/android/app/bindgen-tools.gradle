@@ -1,0 +1,25 @@
+// cargo-ndk on Windows omits .exe from CLANG_PATH; supply bindgen's headers explicitly.
+ext.orchardBindgenEnvironment = { File ndk ->
+    if (!System.getProperty('os.name').startsWith('Windows')) return [:]
+    def toolchain = new File(ndk, 'toolchains/llvm/prebuilt/windows-x86_64')
+    def resources = new File(toolchain, 'lib/clang').listFiles()?.findAll {
+        new File(it, 'include/stddef.h').isFile()
+    } ?: []
+    if (resources.isEmpty()) throw new GradleException("Clang headers not found in $toolchain")
+    def resource = resources.sort { a, b -> a.name <=> b.name }.last()
+    def path = { File value -> value.absolutePath.replace('\\', '/') }
+    def sysroot = new File(toolchain, 'sysroot')
+    def environment = [:]
+    ['aarch64-linux-android': 'aarch64-linux-android',
+     'armv7-linux-androideabi': 'arm-linux-androideabi',
+     'x86_64-linux-android': 'x86_64-linux-android'].each { target, includes ->
+        def clangTarget = target == 'armv7-linux-androideabi' ? 'armv7a-linux-androideabi' : target
+        // Bindgen prioritizes the hyphenated target key over cargo-ndk's underscore key.
+        environment["BINDGEN_EXTRA_CLANG_ARGS_${target}"] =
+            "--target=${clangTarget}31 --sysroot=\"${path(sysroot)}\" " +
+            "-resource-dir=\"${path(resource)}\" -isystem \"${path(new File(resource, 'include'))}\" " +
+            "-isystem \"${path(new File(sysroot, 'usr/include'))}\" " +
+            "-isystem \"${path(new File(sysroot, 'usr/include/' + includes))}\""
+    }
+    return environment
+}

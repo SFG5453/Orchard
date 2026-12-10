@@ -13,6 +13,8 @@ local.properties
 .cxx/
 /local/apple-music/
 /local/shazam/
+/local/release-signing.properties
+/local/release-signing/
 
 # generated inline modules
 app/src/main/java/inline/

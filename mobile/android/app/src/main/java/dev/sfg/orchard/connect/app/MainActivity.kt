@@ -71,6 +71,13 @@ class MainActivity : FragmentActivity() {
 
     private fun handleIntent(intent: Intent?) {
         if (intent == null) return
+        if (intent.action == dev.sfg.orchard.mobile.library.PlayerPlaylistActions.ACTION_CHOOSE_PLAYLIST) {
+            val json = intent.getStringExtra(dev.sfg.orchard.mobile.library.PlayerPlaylistActions.EXTRA_TRACK)
+            val track = runCatching { dev.sfg.orchard.mobile.model.CatalogJson.track(org.json.JSONObject(json.orEmpty())) }.getOrNull()
+            dev.sfg.orchard.mobile.OrchardGraph.from(this).playerPlaylists.requestedTrack.value = track
+            intent.removeExtra(dev.sfg.orchard.mobile.library.PlayerPlaylistActions.EXTRA_TRACK)
+            return
+        }
         if (intent.action == MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) {
             // Assistant sends the spoken words as the query, and narrows them into the focus
             // extras when it recognised a specific artist or album. An empty query is the

@@ -1,11 +1,16 @@
 apply plugin: 'com.android.application'
 apply plugin: 'org.jetbrains.kotlin.plugin.compose'
 apply from: 'shazam.gradle'
+apply from: 'host-cmake.gradle'
+apply from: 'node-tools.gradle'
+apply from: 'rust-tools.gradle'
+apply from: 'bindgen-tools.gradle'
+apply from: 'release-signing.gradle'
 
-def orchardReleaseKeystore = System.getenv("ANDROID_KEYSTORE_FILE")
-def orchardReleaseStorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
-def orchardReleaseKeyAlias = System.getenv("ANDROID_KEY_ALIAS")
-def orchardReleaseKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+def orchardReleaseKeystore = System.getenv("ANDROID_KEYSTORE_FILE") ?: orchardLocalReleaseSigning.getProperty('storeFile')
+def orchardReleaseStorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD") ?: orchardLocalReleaseSigning.getProperty('storePassword')
+def orchardReleaseKeyAlias = System.getenv("ANDROID_KEY_ALIAS") ?: orchardLocalReleaseSigning.getProperty('keyAlias')
+def orchardReleaseKeyPassword = System.getenv("ANDROID_KEY_PASSWORD") ?: orchardLocalReleaseSigning.getProperty('keyPassword')
 def orchardReleaseSigningReady = [orchardReleaseKeystore, orchardReleaseStorePassword, orchardReleaseKeyAlias, orchardReleaseKeyPassword].every { it }
 
 // The Rust Earmark analyzer and transition engine, shared verbatim with desktop. Cross-compiled
@@ -85,7 +90,7 @@ android {
         applicationId = 'dev.sfg.orchard.mobile'
         minSdk = orchardMinSdk
         targetSdk = 36
-        versionCode = 20011
+        versionCode = 20015
         versionName = '2.0.0-beta.12'
         buildConfigField 'String', 'CODENAME', '"Macros Reattempts"'
         // Only the build that is actually published may offer updates. Every other
@@ -153,6 +158,11 @@ android {
         }
         release {
             if (orchardReleaseSigningReady) signingConfig = signingConfigs.release
+            applicationIdSuffix = '.canary'
+            versionNameSuffix = '-enhanced'
+            resValue 'string', 'app_name', 'Orchard'
+            buildConfigField 'boolean', 'UPDATER_ENABLED', 'false'
+            debuggable = false
             minifyEnabled = true
             shrinkResources = true
             proguardFiles(getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro')
@@ -244,9 +254,14 @@ tasks.register('buildEarmarkLibrary', Exec) {
     // --manifest-path, so the crate has to *be* the working directory.
     workingDir = earmarkCrateDir
     environment 'ANDROID_NDK_HOME', orchardNdkDir().absolutePath
+    environment orchardBindgenEnvironment(orchardNdkDir())
     // Out of the shared workspace target directory, so `gradle clean` reclaims it.
     environment 'CARGO_TARGET_DIR', earmarkTargetDir.absolutePath
-    commandLine(['cargo', 'ndk'] +
+    def cargoExecutable = orchardCargoExecutable()
+    if (System.getProperty('os.name').startsWith('Windows')) {
+        environment 'PATH', new File(cargoExecutable).parent + File.pathSeparator + (System.getenv('PATH') ?: '')
+    }
+    commandLine([cargoExecutable, 'ndk'] +
         orchardAbis.collectMany { ['-t', it] } +
         ['-P', orchardMinSdk.toString(),
          '-o', earmarkJniLibsDir.absolutePath,
@@ -355,13 +370,13 @@ dependencies {
 // and the provider bytecode comes from that build's qjsc: same engine, same format.
 def hostJsSource = file('src/main/cpp/js')
 def hostJsBuild = layout.buildDirectory.dir('intermediates/hostJs').get().asFile
-def hostQjsc = new File(hostJsBuild, 'quickjs/qjsc')
+def hostQjsc = new File(hostJsBuild, 'quickjs/' + (System.getProperty('os.name').startsWith('Windows') ? 'qjsc.exe' : 'qjsc'))
 def quickJsSources = fileTree(rootProject.file('../../third_party/quickjs')) { include '*.c', '*.h', 'CMakeLists.txt' }
 tasks.register('configureHostJs', Exec) {
     inputs.file new File(hostJsSource, 'CMakeLists.txt')
     outputs.file new File(hostJsBuild, 'CMakeCache.txt')
     environment 'JAVA_HOME', System.getProperty('java.home')
-    commandLine 'cmake', '-S', hostJsSource.absolutePath, '-B', hostJsBuild.absolutePath,
+    commandLine orchardHostCmake(), '-S', hostJsSource.absolutePath, '-B', hostJsBuild.absolutePath,
         '-DCMAKE_BUILD_TYPE=Release'
 }
 tasks.register('buildHostJs', Exec) {
@@ -369,9 +384,9 @@ tasks.register('buildHostJs', Exec) {
     inputs.dir hostJsSource
     inputs.files(fileTree(rootProject.file('../../core')) { include 'native/**' })
     inputs.files quickJsSources
-    outputs.file new File(hostJsBuild, 'liborchard_js.so')
+    outputs.file new File(hostJsBuild, System.mapLibraryName('orchard_js'))
     outputs.file hostQjsc
-    commandLine 'cmake', '--build', hostJsBuild.absolutePath, '--target', 'orchard_js', 'qjsc'
+    commandLine orchardHostCmake(), '--build', hostJsBuild.absolutePath, '--config', 'Release', '--target', 'orchard_host_tools'
 }
 tasks.withType(Test).configureEach {
     dependsOn 'buildHostJs'
@@ -388,16 +403,16 @@ tasks.register('bundleYouTubeProvider', Exec) {
     workingDir providerSource
     inputs.files providerInputs
     outputs.file new File(providerBundles, 'youtube-provider.js')
-    commandLine 'npm', 'run', '--silent', 'build:runtime', '--',
-        "--outfile=${new File(providerBundles, 'youtube-provider.js')}"
+    commandLine orchardNpmCommand('run', '--silent', 'build:runtime', '--',
+        "--outfile=${new File(providerBundles, 'youtube-provider.js')}")
 }
 tasks.register('bundleYouTubePoMinter', Exec) {
     workingDir providerSource
     inputs.files providerInputs
     outputs.file new File(providerBundles, 'youtube-po-minter.js')
     outputs.file new File(providerBundles, 'youtube-po-minter-licenses.txt')
-    commandLine 'npm', 'run', '--silent', 'build:po-minter', '--',
-        "--outfile=${new File(providerBundles, 'youtube-po-minter.js')}"
+    commandLine orchardNpmCommand('run', '--silent', 'build:po-minter', '--',
+        "--outfile=${new File(providerBundles, 'youtube-po-minter.js')}")
 }
 tasks.register('compileYouTubeProvider', Exec) {
     dependsOn 'buildHostJs', 'bundleYouTubeProvider'
@@ -415,10 +430,10 @@ tasks.register('bundleQobuzProvider', Exec) {
     inputs.files fileTree(source) { include 'src/**/*.js' }
     inputs.file new File(providerSource, 'package-lock.json')
     outputs.file new File(providerBundles, 'qobuz-provider.js')
-    commandLine 'npm', '--prefix', providerSource.absolutePath, 'exec', '--offline', '--',
+    commandLine orchardNpmCommand('--prefix', providerSource.absolutePath, 'exec', '--offline', '--',
         'esbuild', new File(source, 'src/runtime.js').absolutePath, '--bundle', '--platform=browser',
         '--format=iife', '--target=es2023', '--legal-comments=none',
-        "--outfile=${new File(providerBundles, 'qobuz-provider.js')}"
+        "--outfile=${new File(providerBundles, 'qobuz-provider.js')}")
 }
 tasks.register('compileQobuzProvider', Exec) {
     dependsOn 'buildHostJs', 'bundleQobuzProvider'
@@ -435,10 +450,10 @@ tasks.register('bundleAppleMusicProvider', Exec) {
     inputs.files fileTree(source) { include 'src/**/*.js' }
     inputs.file new File(providerSource, 'package-lock.json')
     outputs.file new File(providerBundles, 'apple-music-provider.js')
-    commandLine 'npm', '--prefix', providerSource.absolutePath, 'exec', '--offline', '--',
+    commandLine orchardNpmCommand('--prefix', providerSource.absolutePath, 'exec', '--offline', '--',
         'esbuild', new File(source, 'src/runtime.js').absolutePath, '--bundle', '--platform=browser',
         '--format=iife', '--target=es2023', '--legal-comments=none',
-        "--outfile=${new File(providerBundles, 'apple-music-provider.js')}"
+        "--outfile=${new File(providerBundles, 'apple-music-provider.js')}")
 }
 tasks.register('compileAppleMusicProvider', Exec) {
     dependsOn 'buildHostJs', 'bundleAppleMusicProvider'

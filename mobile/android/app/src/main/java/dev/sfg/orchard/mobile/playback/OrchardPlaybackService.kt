@@ -50,13 +50,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-/**
- * Process-level owner of local phone playback.
- *
- * UI components connect through Media3 controllers and can disappear without interrupting playback.
- * ExoPlayer owns audio focus, noisy-output handling, Bluetooth/headset media buttons, automatic
- * queue progression, and buffering.
- */
+/** Owns playback independently of the UI and exposes it through Media3 controllers. */
 @UnstableApi
 class OrchardPlaybackService : MediaLibraryService() {
     // Crossfade needs two decoders overlapping, so playback runs on a pair of players and
@@ -68,6 +62,8 @@ class OrchardPlaybackService : MediaLibraryService() {
     private lateinit var mediaSession: MediaLibrarySession
     private lateinit var connectSession: ConnectMediaSession
     private lateinit var stateStore: PlaybackStateStore
+    private lateinit var checkpoints: PlaybackCheckpointWriter
+    private val persistedQueue = PlaybackQueueCache()
     private lateinit var streamResolver: YouTubeStreamResolver
     private lateinit var streamCache: StreamCache
     private lateinit var streams: PlayerStreams
@@ -75,13 +71,11 @@ class OrchardPlaybackService : MediaLibraryService() {
     private lateinit var nowPlaying: NowPlayingPublisher
     private lateinit var chromecastStreamServer: ChromecastStreamServer
     private lateinit var chromecastPlayback: ChromecastPlayback
-    // One filter per player, inserted in each one's audio pipeline. They follow the players
-    // through a handoff, so a filter never ends up automating the wrong track.
+    // Filters follow their owning decoder across handoffs.
     private lateinit var playerFilter: TransitionFilter
     private lateinit var spareFilter: TransitionFilter
     private lateinit var playbackVolume: PlaybackVolumeMonitor
     private lateinit var slop: dev.sfg.orchard.mobile.playback.slop.SlopPlayback
-    // Adaptive mixes and standard fades run at the head of each pipeline; a splicer stays with its player.
     private val splicers = java.util.IdentityHashMap<ExoPlayer, MixSplicer>()
     /** Queue order as it was when shuffle went on, so turning it off can put the queue back. */
     private var unshuffledOrder: List<String> = emptyList()
@@ -89,6 +83,7 @@ class OrchardPlaybackService : MediaLibraryService() {
     /** Tracks near the current item by media id; written on the main thread, read by loader threads. */
     @Volatile private var queueSnapshot: Map<String, Track> = emptyMap()
     private val handler = Handler(Looper.getMainLooper())
+    private var listeningTracker: dev.sfg.orchard.mobile.listening.ListeningTracker? = null
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var loadedAudioVariant = ""
     private val positionSaver = object : Runnable {
@@ -106,6 +101,7 @@ class OrchardPlaybackService : MediaLibraryService() {
     override fun onCreate() {
         super.onCreate()
         stateStore = PlaybackStateStore(this)
+        checkpoints = PlaybackCheckpointWriter(ioScope, stateStore)
         val graph = OrchardGraph.from(this)
         val browseTree = OrchardMediaLibrary(graph)
         streamResolver = graph.streams
@@ -138,7 +134,6 @@ class OrchardPlaybackService : MediaLibraryService() {
         player = buildPlayer(playerFilter, playerEq, handlesAudioFocus = true)
         spare = buildPlayer(spareFilter, spareEq, handlesAudioFocus = false)
         unshuffledOrder = stateStore.load().also { it.restoreInto(player) }.unshuffledOrder
-        // The restored song is known before anything can ask for it. No more amnesiac cold starts.
         snapshotQueue(player)
         val sessionActivity = mainActivityIntent(this)
         carErrors = CarPlaybackErrors(graph, sessionActivity) { mediaSession }
@@ -152,6 +147,9 @@ class OrchardPlaybackService : MediaLibraryService() {
             onToggleLike = { ioScope.toggleLike(graph, (authoritativePlayer() ?: player).currentMediaItem, carErrors) },
             onLayoutChanged = ::updateCustomLayout,
             sessionActivity = sessionActivity,
+            onChoosePlaylist = {
+                (authoritativePlayer() ?: player).currentMediaItem?.let(MediaItemMapper::toTrack)?.let(graph.playerPlaylists::requestPicker)
+            },
         )
         mediaSession = MediaLibrarySession.Builder(this, OrchardSessionPlayer(player), callback)
             .setSessionActivity(sessionActivity)
@@ -163,13 +161,7 @@ class OrchardPlaybackService : MediaLibraryService() {
         }
         updateCustomLayout()
         handler.post { nowPlaying.hydrateArtwork() }
-        // Media3's default small icon is a play glyph, which the media player then badges.
-        setMediaNotificationProvider(
-            DefaultMediaNotificationProvider.Builder(this)
-                .setNotificationIdProvider(ConnectMediaSession::notificationId)
-                .build()
-                .apply { setSmallIcon(R.drawable.ic_notification) }
-        )
+        setMediaNotificationProvider(PlaylistMediaNotificationProvider(this))
         crossfade = CrossfadeEngine(
             handler = handler,
             config = {
@@ -207,6 +199,7 @@ class OrchardPlaybackService : MediaLibraryService() {
                 crossfade.abort()
                 castPlayer.addListener(castPlaybackListener)
                 mediaSession.player = OrchardSessionPlayer(castPlayer)
+                listeningTracker?.refresh()
                 if (::slop.isInitialized) slop.refresh()
                 persistPlayback()
                 updateCustomLayout()
@@ -215,6 +208,7 @@ class OrchardPlaybackService : MediaLibraryService() {
             onCastEnded = { localPlayer ->
                 chromecastPlayback.player.removeListener(castPlaybackListener)
                 mediaSession.player = OrchardSessionPlayer(localPlayer)
+                listeningTracker?.refresh()
                 if (::slop.isInitialized) slop.refresh()
                 crossfade.start(player, spare)
                 refreshAudioVariant()
@@ -228,6 +222,7 @@ class OrchardPlaybackService : MediaLibraryService() {
         slop = dev.sfg.orchard.mobile.playback.slop.SlopPlayback(this, graph, ioScope, ::authoritativePlayer, crossfade::abort)
         observeAudioVariants(graph, ioScope, ::refreshAudioVariant)
         OrchardWidgetUpdater.onPlayerChanged(this, player)
+        listeningTracker = dev.sfg.orchard.mobile.listening.ListeningTracker(graph.listening, handler, ::authoritativePlayer).also { it.start() }
     }
     private fun refreshAudioVariant() {
         val next = OrchardGraph.from(this).streamVariant()
@@ -258,6 +253,7 @@ class OrchardPlaybackService : MediaLibraryService() {
         playerFilter = spareFilter
         spareFilter = heldFilter
         mediaSession.player = OrchardSessionPlayer(incoming)
+        listeningTracker?.refresh()
         persistPlayback()
         OrchardWidgetUpdater.onPlayerChanged(this, incoming)
         updateCustomLayout()
@@ -291,7 +287,7 @@ class OrchardPlaybackService : MediaLibraryService() {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        // UI_HIDDEN is every screen-off listen; only real pressure should cost the next mix a reload.
+        // Keep mix models on screen-off; evict them under memory pressure.
         if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND && ::crossfade.isInitialized) {
             crossfade.trimMemory()
         }
@@ -304,6 +300,7 @@ class OrchardPlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        listeningTracker?.close()
         handler.removeCallbacksAndMessages(null)
         if (::nowPlaying.isInitialized) nowPlaying.finishHistory()
         val finalSource = authoritativePlayer()
@@ -341,8 +338,9 @@ class OrchardPlaybackService : MediaLibraryService() {
     }
 
     private fun persistPlayback(sync: Boolean = false) {
-        val restored = savedPlayback(authoritativePlayer() ?: return, unshuffledOrder)
-        if (sync) stateStore.save(restored) else ioScope.launch { stateStore.save(restored) }
+        val source = authoritativePlayer() ?: return
+        val restored = savedPlayback(source, unshuffledOrder, persistedQueue.read(source))
+        if (sync) checkpoints.saveNow(restored) else checkpoints.save(restored)
     }
 
     private fun authoritativePlayer(): Player? = when {

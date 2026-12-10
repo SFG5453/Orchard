@@ -79,6 +79,7 @@ fun LibraryScreen(
     /** Where online playlists are created, or null when no account can hold one. */
     onlineService: String? = null,
     onCreateOnlinePlaylist: (String) -> Unit = {},
+    tools: @Composable () -> Unit = {},
 ) {
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
@@ -135,6 +136,7 @@ fun LibraryScreen(
                     onCreate = localLibrary?.let { { creating = true } },
                 )
                 LibraryChips(filter, onFilterChange)
+                tools()
                 if (playlistFilter || searchOpen || searching) {
                     LibraryFilterField(searchQuery, "Filter ${filter.label.lowercase()}", autoFocus = !playlistFilter) { searchQuery = it }
                 }

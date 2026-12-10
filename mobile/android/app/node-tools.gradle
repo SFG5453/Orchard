@@ -1,0 +1,11 @@
+// Launch npm through Node so Gradle does not have to execute a Windows .cmd shim.
+ext.orchardNpmCommand = { Object... arguments ->
+    if (!System.getProperty('os.name').startsWith('Windows')) return ['npm'] + arguments.toList()
+    def entries = (System.getenv('PATH') ?: '').split(java.util.regex.Pattern.quote(File.pathSeparator))
+    def nodes = entries.collect { new File(it.replace('"', ''), 'node.exe') }.findAll { it.isFile() }
+    def node = nodes.find { new File(it.parentFile, 'node_modules/npm/bin/npm-cli.js').isFile() }
+    if (node == null) {
+        throw new GradleException('Install Node.js with npm, then restart Gradle with gradlew.bat --stop.')
+    }
+    return [node.absolutePath, new File(node.parentFile, 'node_modules/npm/bin/npm-cli.js').absolutePath] + arguments.toList()
+}

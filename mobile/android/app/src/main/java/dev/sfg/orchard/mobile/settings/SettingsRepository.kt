@@ -41,6 +41,7 @@ import dev.sfg.orchard.mobile.model.BuiltInHomeSection
 import dev.sfg.orchard.mobile.model.HomeSectionConfig
 import dev.sfg.orchard.mobile.model.YOUTUBE_SOURCE
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
@@ -136,6 +137,51 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
         .catch { emit(androidx.datastore.preferences.core.emptyPreferences()) }
         .map { decodeHistory(it[SEARCH_HISTORY].orEmpty()) }
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    private val portableBooleanKeys = listOf(
+        ANIMATED_ARTWORK, SEND_YOUTUBE_HISTORY, SEND_APPLE_MUSIC_HISTORY, DOWNLOAD_ANIMATED_ARTWORK,
+        DOWNLOAD_TO_SD_CARD, TRANSLATE_LYRICS, PREFER_APPLE_TRANSLATION, APPLE_MUSIC_ATMOS,
+        SYSTEM_COLORS, ANIMATED_BACKGROUND, CROSSFADE_ENABLED, SMART_CROSSFADE,
+        DISCORD_PRESENCE_ENABLED, SHOW_BITRATE, SPOTIFY_CANVAS_ENABLED, VOLUME_NORMALIZATION_ENABLED,
+        EXPONENTIAL_VOLUME_ENABLED, AUTOPLAY_ENABLED, SLOP_AUDIO_SCAN, EQUALIZER_ENABLED,
+        PLAYER_GESTURES_ENABLED, LYRICS_FOCUS_BLUR, LYRICS_DISTANCE_FADE, LYRICS_STAGGERED_SCROLL,
+        LYRICS_UNDER_TITLE, SHOW_SETTINGS_TAB, BETA_CHANNEL_ENABLED,
+    )
+    private val portableIntKeys = listOf(
+        VIDEO_MAX_HEIGHT, CROSSFADE_SECONDS, CACHE_SIZE_MB, ARTWORK_CACHE_SIZE_MB,
+    )
+    private val portableStringKeys = listOf(
+        ANIMATED_ARTWORK_QUALITY, CELLULAR_ANIMATED_ARTWORK_QUALITY, ARTWORK_SOURCE_ORDER, HOME_SOURCE,
+        YOUTUBE_LANGUAGE, AUDIO_QUALITY, CELLULAR_AUDIO_QUALITY, LYRICS_PROVIDERS,
+        LYRIC_TRANSLATION_LANGUAGE, LYRIC_TRANSLATION_QUALITY, LYRIC_TRANSLATION_PROVIDER, NON_MUSIC_SKIP,
+        SLOP_ACTION, SEARCH_HISTORY, EQUALIZER_PRESET, EQUALIZER_GAINS,
+        HOME_LAYOUT_ONLINE, HOME_LAYOUT_OFFLINE,
+    )
+    private val portableFloatKeys = listOf(
+        BACKDROP_SPEED, BACKDROP_INTENSITY, BACKDROP_SATURATION, BACKDROP_BRIGHTNESS,
+        EQUALIZER_PREAMP, EQUALIZER_BASS_BOOST,
+    )
+
+    internal suspend fun exportPreferences(): org.json.JSONObject {
+        val values = store.data.first().asMap()
+        val portableKeys = portableBooleanKeys + portableIntKeys + portableStringKeys + portableFloatKeys
+        return org.json.JSONObject().apply {
+            portableKeys.forEach { key -> values[key]?.let { put(key.name, it) } }
+        }
+    }
+
+    internal suspend fun importPreferences(data: org.json.JSONObject) {
+        val booleans = portableBooleanKeys.filter { data.has(it.name) }.associateWith { data.getBoolean(it.name) }
+        val integers = portableIntKeys.filter { data.has(it.name) }.associateWith { data.getInt(it.name) }
+        val strings = portableStringKeys.filter { data.has(it.name) }.associateWith { data.getString(it.name) }
+        val floats = portableFloatKeys.filter { data.has(it.name) }.associateWith { data.getDouble(it.name).toFloat() }
+        store.edit { prefs ->
+            booleans.forEach { (key, value) -> prefs[key] = value }
+            integers.forEach { (key, value) -> prefs[key] = value }
+            strings.forEach { (key, value) -> prefs[key] = value }
+            floats.forEach { (key, value) -> if (value.isFinite()) prefs[key] = value }
+        }
+    }
 
     fun updateSettings(value: OrchardSettings) {
         scope.launch {

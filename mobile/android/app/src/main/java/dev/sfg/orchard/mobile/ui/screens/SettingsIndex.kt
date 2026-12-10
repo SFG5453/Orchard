@@ -21,6 +21,8 @@ package dev.sfg.orchard.mobile.ui.screens
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lyrics
@@ -40,6 +42,8 @@ internal enum class SettingsPage(val title: String, val blurb: String, val icon:
     Lyrics("Lyrics", "Motion, providers and translation.", Icons.Rounded.Lyrics),
     Connections("Connections", "Connect Orchard to other apps.", Icons.Rounded.Link),
     Storage("Storage", "Cache and downloads.", Icons.Rounded.Storage),
+    Listening("Listening stats", "Explore your listening history and top music.", Icons.Rounded.BarChart),
+    Data("Import, export & share", "Playlists, listening stats and backups.", Icons.Rounded.Folder),
     About("About", "Version and updates.", Icons.Rounded.Info),
 }
 
@@ -52,6 +56,8 @@ internal data class SettingsEntry(
 )
 
 private val entries = listOf(
+    SettingsEntry("Listening stats", "Explore your listening history and top music", SettingsPage.Listening, "statistics plays artists songs charts"),
+    SettingsEntry("Import, export & share", "Playlists, listening stats and backups", SettingsPage.Data, "transfer history json restore statistics"),
     SettingsEntry("Audio quality", "Uses the least data to highest bitrate", SettingsPage.Playback, "bitrate stream data saver"),
     SettingsEntry("Audio equalizer", "Shape the sound with presets or bands", SettingsPage.Playback, "eq bass treble"),
     SettingsEntry("Show audio bitrate", "Streaming bitrate under the scrubber", SettingsPage.Playback),
