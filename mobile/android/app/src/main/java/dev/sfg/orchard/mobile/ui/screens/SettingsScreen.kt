@@ -104,6 +104,7 @@ fun SettingsScreen(
     onCheckForUpdates: () -> Unit = {},
     onInstallUpdate: (MobileUpdateMetadata) -> Unit = {},
     onHomeLayout: () -> Unit = {},
+    onOpenHistory: () -> Unit = {},
     /**
      * Separate from [onSettings] because switching Autoplay off also strips the tracks it added,
      * which only the view model can do.
@@ -184,7 +185,7 @@ fun SettingsScreen(
                             onSignOut = onSignOut,
                             onWelcome = onWelcome,
                         )
-                        SettingsPage.Playback -> PlaybackPage(settings, onSettings, onAutoplayEnabled)
+                        SettingsPage.Playback -> PlaybackPage(settings, onSettings, onAutoplayEnabled, onOpenHistory)
                         SettingsPage.Mixing -> MixingPage(settings, onSettings)
                         SettingsPage.Appearance -> AppearancePage(settings, onSettings, onHomeLayout)
                         SettingsPage.Artwork -> ArtworkPage(settings, onSettings)
