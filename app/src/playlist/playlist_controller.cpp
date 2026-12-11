@@ -28,6 +28,7 @@
 #include "offline/offline_library.h"
 #include "offline/offline_store.h"
 #include "orchard_core.h"
+#include "playback/autoplay_select.h"
 #include "providers/youtube/catalog/youtube_catalog.h"
 
 #include <QByteArray>
@@ -340,6 +341,9 @@ void PlaylistController::receivePlaylistPage(quint64 requestId,
   }
 
   m_sourceTracks.append(newTracks);
+  const QString mixId = m_detail.value(QStringLiteral("browseId")).toString();
+  if (autoplay::mixPagingDone(mixId, m_sourceTracks.size()))
+    m_continuation.clear();
   m_detail.insert(QStringLiteral("continuation"), m_continuation);
   m_detail.insert(QStringLiteral("hasMoreTracks"), !m_continuation.isEmpty());
   m_pagesUnpublished = true;
