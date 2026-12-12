@@ -291,6 +291,8 @@ Item {
         bottomMargin: 14 + playerInset
 
         model: root.shownTracks
+        reuseItems: true
+        cacheBuffer: 360
         // Read by ReorderableRow while a song is being dragged.
         property int dragFrom: -1
         property int dropIndex: -1
@@ -351,6 +353,7 @@ Item {
             id: slot
             required property var modelData
             view: scroll
+            ListView.onPooled: trackRow.resetForPool()
             // Only the playlist's own order can be rearranged; a sorted view is a lens, not a list.
             reorderable: root.isLocalPlaylist && !OrchardPlaylist.sortKey
             accentColor: root.accentColor
