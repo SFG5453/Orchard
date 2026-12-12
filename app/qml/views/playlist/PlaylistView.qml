@@ -104,6 +104,7 @@ Item {
         return value;
     }
 
+    readonly property bool pagedMix: Boolean(detail.generatedMix && detail.hasMoreTracks)
     readonly property bool allTracksLoaded: !OrchardPlaylist.loading && !OrchardPlaylist.loadingPage && !Boolean(root.detail.hasMoreTracks) && root.tracks.length > 0
 
     function isEditableFocused() {
@@ -116,7 +117,7 @@ Item {
     function handleKeyPress(event) {
         if (event.isAutoRepeat) return false;
         if (quickSearch.visible) return false;
-        if (!root.allTracksLoaded) return false;
+        if (!root.allTracksLoaded && !root.pagedMix) return false;
         if (root.isEditableFocused()) return false;
         if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return false;
         if (event.key === Qt.Key_Slash) return false; // Reserved for global spotlight
@@ -237,8 +238,8 @@ Item {
             title: root.detail.title || qsTr("Playlist")
             byline: root.detail.author || ""
             meta: [
-                root.trackCount ? (root.trackCount === 1 ? qsTr("1 song") : qsTr("%1 songs").arg(root.trackCount)) : "",
-                root.totalSeconds > 0 ? (root.detail.hasMoreTracks ? qsTr("%1+").arg(root.lengthLabel(root.totalSeconds)) : root.lengthLabel(root.totalSeconds)) : ""
+                root.pagedMix ? qsTr("%1 songs loaded").arg(root.tracks.length) : root.trackCount ? (root.trackCount === 1 ? qsTr("1 song") : qsTr("%1 songs").arg(root.trackCount)) : "",
+                !root.pagedMix && root.totalSeconds > 0 ? (root.detail.hasMoreTracks ? qsTr("%1+").arg(root.lengthLabel(root.totalSeconds)) : root.lengthLabel(root.totalSeconds)) : ""
             ]
             description: root.showsDescription(root.detail.description) ? root.detail.description : ""
             artwork: root.highResolutionArtwork(root.detail.thumbnail || "")
@@ -293,6 +294,20 @@ Item {
         model: root.shownTracks
         reuseItems: true
         cacheBuffer: 360
+
+        function requestMixPage() {
+            if (root.pagedMix && visible && !OrchardPlaylist.loadingPage && !OrchardPlaylist.errorMessage
+                    && contentY > originY && contentY + height >= originY + contentHeight - 600)
+                OrchardPlaylist.fetchNextPage();
+        }
+
+        Connections {
+            target: scroll
+            function onContentYChanged() {
+                if (root.pagedMix)
+                    Qt.callLater(scroll.requestMixPage);
+            }
+        }
         // Read by ReorderableRow while a song is being dragged.
         property int dragFrom: -1
         property int dropIndex: -1
@@ -327,7 +342,7 @@ Item {
                 Text {
                     x: 12
                     width: parent.width - 24
-                    visible: OrchardPlaylist.loadingPage || Boolean(root.detail.hasMoreTracks)
+                    visible: !root.pagedMix && (OrchardPlaylist.loadingPage || Boolean(root.detail.hasMoreTracks))
                     objectName: "playlistTrackCount"
                     text: qsTr("%1 of %2 songs loaded").arg(root.tracks.length).arg(root.trackCount)
                     color: root.tint(root.accentSoftColor, 0.65)
@@ -382,7 +397,14 @@ Item {
 
         footer: Item {
             width: scroll.width
-            height: OrchardPlaylist.loadingPage || OrchardPlaylist.errorMessage ? 100 : emptyMessage.visible ? 88 : 16
+            height: OrchardPlaylist.loadingPage || OrchardPlaylist.errorMessage ? 100 : root.pagedMix ? 60 : emptyMessage.visible ? 88 : 16
+
+            Button {
+                anchors.centerIn: parent
+                visible: root.pagedMix && !OrchardPlaylist.loadingPage && !OrchardPlaylist.errorMessage
+                text: qsTr("Load more songs")
+                onClicked: OrchardPlaylist.fetchNextPage()
+            }
 
             BusyIndicator {
                 anchors.centerIn: parent

@@ -75,6 +75,9 @@ void PlaybackController::receiveStream(quint64 id, const QJsonValue &result) {
     }
     m_playlistLoaded += tracks.size();
     appendPlaylistTracks(m_playlistId, tracks);
+    // A mix page can contain only duplicates. Wait for the next queue change.
+    if (autoplay::isGeneratedMix(m_playlistId) && !m_queueContinuation.isEmpty())
+      return;
     retryQueueLoading();
     ensureAutoplay();
     return;

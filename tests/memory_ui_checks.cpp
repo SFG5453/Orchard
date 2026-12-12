@@ -75,6 +75,8 @@ bool verifyMemoryUi(QTextStream &out) {
       property var palette: ({})
       property bool loading: false
       property bool loadingPage: false
+      property int pageRequests: 0
+      function fetchNextPage() { ++pageRequests; loadingPage = true; }
       property var collageAlbums: []
       property string sortKey: ""
       property bool sortDescending: false
@@ -151,6 +153,26 @@ bool verifyMemoryUi(QTextStream &out) {
       }
     }
     if (!reused) { out << "Playlist did not reuse rows while scrolling.\n"; return false; }
+
+    QVariantMap mix{{"generatedMix", true}, {"hasMoreTracks", true}, {"tracks", tracks.mid(0, 100)}};
+    playlist->setProperty("detail", mix);
+    settle();
+    auto *mixList = lists.first();
+    auto requests = [&] { return mock->property("pageRequests").toInt(); };
+    mixList->setProperty("pinnedToTop", false);
+    mixList->setProperty("contentY", 1200);
+    settle();
+    if (requests()) { out << "Mix fetched a page too early.\n"; return false; }
+    mixList->setProperty("contentY", 5100);
+    settle();
+    if (requests() != 1) { out << "Mix failed to request a page near the end.\n"; return false; }
+    mock->setProperty("loadingPage", false);
+    mix.insert("tracks", tracks.mid(0, 200));
+    playlist->setProperty("detail", mix);
+    settle();
+    if (requests() != 1 || mixList->property("contentY").toDouble() < 5000) {
+      out << "Mix append requests=" << requests() << " y=" << mixList->property("contentY").toDouble() << "\n"; return false;
+    }
   }
 
   auto album = create(engine, "views/album/AlbumView.qml", out);
