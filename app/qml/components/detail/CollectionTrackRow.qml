@@ -57,6 +57,12 @@ ItemDelegate {
 
     function tint(color, alpha) { return Qt.rgba(color.r, color.g, color.b, alpha); }
 
+    function resetForPool() {
+        entrance.stop();
+        opacity = 1;
+        trackMenu.dismiss();
+    }
+
     Keys.onMenuPressed: trackMenu.popup(root, 0, height)
 
     height: showArtwork ? 60 : 54

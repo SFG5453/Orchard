@@ -34,6 +34,9 @@ Item {
             menu.item.viewArtist(anchor, x, y);
         }
     }
+    function dismiss() {
+        menu.active = false;
+    }
     function release() {
         if (!opened) menu.active = false;
     }

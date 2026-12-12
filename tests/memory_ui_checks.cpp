@@ -74,6 +74,14 @@ bool verifyMemoryUi(QTextStream &out) {
       property var detail: ({})
       property var palette: ({})
       property bool loading: false
+      property bool loadingPage: false
+      property int pageRequests: 0
+      function fetchNextPage() { ++pageRequests; loadingPage = true; }
+      property var collageAlbums: []
+      property string sortKey: ""
+      property bool sortDescending: false
+      function saved(detail) { return false; }
+      function busy(detail) { return false; }
       property string errorMessage: ""
       property string animatedArtworkUrl: ""
       property var streamQuality: ({})
@@ -91,7 +99,7 @@ bool verifyMemoryUi(QTextStream &out) {
   std::unique_ptr<QObject> mock(mocks.create());
   if (!mock) { out << mocks.errorString(); return false; }
   for (const auto *name : {"OrchardAppearance", "OrchardNetwork", "OrchardAuth", "OrchardHome",
-                           "OrchardPlayback", "OrchardDownloads", "OrchardAlbum"})
+                           "OrchardPlayback", "OrchardDownloads", "OrchardAlbum", "OrchardPlaylist", "OrchardCollections"})
     engine.rootContext()->setContextProperty(QString::fromLatin1(name), mock.get());
 
   QQuickWindow window;
@@ -118,6 +126,54 @@ bool verifyMemoryUi(QTextStream &out) {
     tracks.append(QVariantMap{{"id", QString::number(i)}, {"type", "song"},
       {"title", QString("Track %1").arg(i + 1)}, {"artist", "Test artist"},
       {"artistBrowseIds", QStringList{"artist-one", "artist-two"}}, {"duration", "3:00"}});
+
+  {
+    auto playlist = create(engine, "views/playlist/PlaylistView.qml", out);
+    auto *page = attach(playlist.get());
+    if (!page) return false;
+    playlist->setProperty("detail", QVariantMap{{"title", "Test playlist"}, {"tracks", tracks}});
+    settle();
+    const auto lists = itemsWith(page, "dragFrom");
+    if (lists.isEmpty()) return false;
+    bool reused = false;
+    for (int y : {0, 1800, 3600, 1800, 0}) {
+      lists.first()->setProperty("contentY", y);
+      settle();
+      for (auto *row : itemsWith(page, "trackIndex")) {
+        const int index = row->property("trackIndex").toInt();
+        const auto previous = row->property("previousIndex");
+        if (previous.isValid() && previous.toInt() != index) {
+          reused = true;
+          const auto track = QQmlProperty::read(row, "track").toMap();
+          if (track.value("id").toString() != QString::number(index) || row->opacity() != 1) {
+            out << "Recycled playlist row has stale data or opacity.\n"; return false;
+          }
+        }
+        row->setProperty("previousIndex", index);
+      }
+    }
+    if (!reused) { out << "Playlist did not reuse rows while scrolling.\n"; return false; }
+
+    QVariantMap mix{{"generatedMix", true}, {"hasMoreTracks", true}, {"tracks", tracks.mid(0, 100)}};
+    playlist->setProperty("detail", mix);
+    settle();
+    auto *mixList = lists.first();
+    auto requests = [&] { return mock->property("pageRequests").toInt(); };
+    mixList->setProperty("pinnedToTop", false);
+    mixList->setProperty("contentY", 1200);
+    settle();
+    if (requests()) { out << "Mix fetched a page too early.\n"; return false; }
+    mixList->setProperty("contentY", 5100);
+    settle();
+    if (requests() != 1) { out << "Mix failed to request a page near the end.\n"; return false; }
+    mock->setProperty("loadingPage", false);
+    mix.insert("tracks", tracks.mid(0, 200));
+    playlist->setProperty("detail", mix);
+    settle();
+    if (requests() != 1 || mixList->property("contentY").toDouble() < 5000) {
+      out << "Mix append requests=" << requests() << " y=" << mixList->property("contentY").toDouble() << "\n"; return false;
+    }
+  }
 
   auto album = create(engine, "views/album/AlbumView.qml", out);
   auto *albumItem = attach(album.get());
