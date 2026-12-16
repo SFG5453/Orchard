@@ -18,6 +18,8 @@
  */
 
 #include "playback/audio_stream_proxy.h"
+#include <QEventLoop>
+#include <QNetworkReply>
 #include <QRegularExpression>
 #include <QSignalSpy>
 #include <QTcpSocket>
@@ -54,16 +56,27 @@ public:
                 {"contentLength", m_body.size()}};
     }
     QList<qint64> offsets;
+    bool offline{false};
+    int holdAfter{0};
     int resets{0};
 private:
     void respond(QTcpSocket *socket, const QByteArray &request) {
         const auto match = QRegularExpression("Range: bytes=(\\d+)-(\\d+)").match(QString::fromLatin1(request));
         const qint64 start = match.captured(1).toLongLong(), end = match.captured(2).toLongLong();
         offsets.append(start);
+        if (offline) {
+            socket->write("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            socket->disconnectFromHost();
+            return;
+        }
         socket->write("HTTP/1.1 206 Partial Content\r\nContent-Length: " + QByteArray::number(end - start + 1) +
                       "\r\nContent-Range: bytes " + QByteArray::number(start) + "-" + QByteArray::number(end) +
-                      "/" + QByteArray::number(m_body.size()) + "\r\nConnection: close\r\n\r\n" +
-                      m_body.mid(start, end - start + 1));
+                      "/" + QByteArray::number(m_body.size()) + "\r\nConnection: close\r\n\r\n");
+        if (holdAfter && start == 0) {
+            socket->write(m_body.left(holdAfter));
+            return;
+        }
+        socket->write(m_body.mid(start, end - start + 1));
         socket->disconnectFromHost();
         if (m_patienceMs <= 0) return;
         QTimer::singleShot(m_patienceMs, socket, [this, socket] {
@@ -115,6 +128,89 @@ private:
 class AudioStreamReadAheadTest : public QObject {
     Q_OBJECT
 private slots:
+    void reconnectAndSeekUseTheBufferedSong() {
+        const auto body = audioBytes(3 * kMiB);
+        Upstream upstream(body);
+        AudioStreamProxy proxy;
+        proxy.setReadAhead(body.size());
+        QSignalSpy failures(&proxy, &AudioStreamProxy::streamFailed);
+        const auto url = proxy.open(upstream.stream());
+        QNetworkAccessManager client;
+        auto *first = client.get(QNetworkRequest(url));
+        QTRY_VERIFY(first->isFinished());
+        QCOMPARE(first->readAll(), body);
+        const auto downloaded = upstream.offsets;
+        upstream.offline = true;
+
+        QNetworkRequest seek(url);
+        seek.setRawHeader("Range", "bytes=1500000-1899999");
+        auto *reply = client.get(seek);
+        QTRY_VERIFY(reply->isFinished());
+        QCOMPARE(failures.count(), 0);
+        QCOMPARE(reply->rawHeader("Content-Range"), QByteArray("bytes 1500000-1899999/3145728"));
+        QCOMPARE(reply->readAll(), body.mid(1500000, 400000));
+        auto *again = client.get(QNetworkRequest(url));
+        QTRY_VERIFY(again->isFinished());
+        QCOMPARE(again->readAll(), body);
+        QCOMPARE(upstream.offsets, downloaded);
+
+        const QByteArray other(body.size(), 'z');
+        Upstream next(other);
+        auto *replacement = client.get(QNetworkRequest(proxy.open(next.stream())));
+        QTRY_VERIFY(replacement->isFinished());
+        QCOMPARE(replacement->readAll(), other);
+    }
+
+    void readAheadDoesNotQueueTheWholeSongOnASlowSocket() {
+        const auto body = audioBytes(3 * kMiB);
+        Upstream upstream(body);
+        AudioStreamProxy proxy;
+        proxy.setReadAhead(body.size());
+        Player player;
+        player.open(proxy, proxy.open(upstream.stream()));
+        QTRY_VERIFY(proxy.fullyBuffered());
+        QCOMPARE(upstream.offsets.size(), 3);
+        auto *socket = proxy.findChild<QTcpSocket *>();
+        QVERIFY(socket);
+        QCOMPARE(socket->state(), QAbstractSocket::ConnectedState);
+        QVERIFY(socket->bytesToWrite() <= 128 * 1024);
+        QCOMPARE(player.finish(), body);
+    }
+
+    void overlappingReadersShareTheDownload() {
+        const auto body = audioBytes(2 * kMiB);
+        Upstream upstream(body);
+        AudioStreamProxy proxy;
+        proxy.setReadAhead(body.size());
+        const auto url = proxy.open(upstream.stream());
+        QNetworkAccessManager client;
+        auto *player = client.get(QNetworkRequest(url));
+        auto *analysis = client.get(QNetworkRequest(url));
+        QTRY_VERIFY(player->isFinished() && analysis->isFinished());
+        QCOMPARE(player->readAll(), body);
+        QCOMPARE(analysis->readAll(), body);
+        QCOMPARE(upstream.offsets, (QList<qint64>{0, kMiB}));
+    }
+
+    void remainingReaderContinuesAnAbandonedDownload() {
+        const auto body = audioBytes(kMiB);
+        Upstream upstream(body);
+        upstream.holdAfter = 12345;
+        AudioStreamProxy proxy;
+        proxy.setReadAhead(body.size());
+        const auto url = proxy.open(upstream.stream());
+        QNetworkAccessManager client;
+        auto *first = client.get(QNetworkRequest(url));
+        QTRY_COMPARE(first->bytesAvailable(), upstream.holdAfter);
+        auto *second = client.get(QNetworkRequest(url));
+        QTRY_COMPARE(second->bytesAvailable(), upstream.holdAfter);
+        first->abort();
+        QTRY_VERIFY(second->isFinished());
+        QCOMPARE(second->readAll(), body);
+        QCOMPARE(upstream.offsets, (QList<qint64>{0, upstream.holdAfter}));
+        QVERIFY(proxy.fullyBuffered());
+    }
+
     void fetchesAheadOfAPlayerThatIsNotReading() {
         const auto body = audioBytes(6 * kMiB);
         Upstream upstream(body);
@@ -132,6 +228,7 @@ private slots:
 
         QCOMPARE(player.finish(), body);
         QCOMPARE(upstream.offsets, (QList<qint64>{0, kMiB, 2 * kMiB, 3 * kMiB, 4 * kMiB, 5 * kMiB}));
+        QVERIFY(!proxy.fullyBuffered());
         QCOMPARE(failures.count(), 0);
     }
 
@@ -144,11 +241,14 @@ private slots:
         Player player;
         player.open(proxy, proxy.open(upstream.stream()));
 
-        // Playback-rate reads last well past the upstream's patience.
-        for (int tick = 0; tick < 60; ++tick) {
-            player.read(4096);
-            QTest::qWait(20);
-        }
+        // Pace the player without sleeping the upstream's socket event loop.
+        QEventLoop loop;
+        QTimer timer;
+        connect(&timer, &QTimer::timeout, &loop, [&] { player.read(4096); });
+        timer.start(20);
+        QTimer::singleShot(1200, &loop, &QEventLoop::quit);
+        loop.exec();
+        timer.stop();
         QCOMPARE(upstream.resets, 0);
         QCOMPARE(player.finish(), body);
         QCOMPARE(upstream.offsets, (QList<qint64>{0, kMiB, 2 * kMiB}));

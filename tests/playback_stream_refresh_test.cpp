@@ -21,8 +21,12 @@
 #include "playback/playback_controller.h"
 #include "providers/youtube/youtube_provider.h"
 
+#include <QAudioBuffer>
 #include <QDataStream>
+#include <QFile>
 #include <QJsonArray>
+#include <QProcess>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTcpServer>
@@ -91,6 +95,25 @@ private:
     invocations.clear();
   }
 
+  QJsonObject serveAudio(QTcpServer &upstream, const QByteArray &audio, const QString &mimeType) {
+    connect(&upstream, &QTcpServer::newConnection, &upstream, [&upstream, audio] {
+      auto *socket = upstream.nextPendingConnection();
+      connect(socket, &QTcpSocket::readyRead, socket, [audio, socket, request = QByteArray()]() mutable {
+        request += socket->readAll();
+        if (!request.endsWith("\r\n\r\n")) return;
+        const auto range = QRegularExpression("Range: bytes=(\\d+)-(\\d+)").match(QString::fromLatin1(request));
+        const auto start = range.captured(1).toLongLong(), end = range.captured(2).toLongLong();
+        socket->write("HTTP/1.1 206 Partial Content\r\nContent-Length: " + QByteArray::number(end - start + 1) +
+                      "\r\nContent-Range: bytes " + QByteArray::number(start) + "-" + QByteArray::number(end) +
+                      "/" + QByteArray::number(audio.size()) + "\r\nConnection: close\r\n\r\n" +
+                      audio.mid(start, end - start + 1));
+        socket->disconnectFromHost();
+      });
+    });
+    return {{"url", QString("http://127.0.0.1:%1/audio").arg(upstream.serverPort())},
+            {"contentLength", audio.size()}, {"mimeType", mimeType}};
+  }
+
 private slots:
   void initTestCase() {
     QVERIFY(m_settings.isValid());
@@ -143,6 +166,104 @@ private slots:
     session.provider.requestFailed(1, "Unable to refresh stream");
     QTRY_COMPARE(invocations.size(), 2);
     QVERIFY(playback.loading());
+  }
+
+  void bufferedSongRecoversLocallyAfterDemuxError_data() {
+    QTest::addColumn<bool>("paused");
+    QTest::newRow("playing") << false;
+    QTest::newRow("paused") << true;
+  }
+
+  void bufferedSongRecoversLocallyAfterDemuxError() {
+    QFETCH(bool, paused);
+    bool loading = false;
+    QTcpServer upstream;
+    QVERIFY(upstream.listen(QHostAddress::LocalHost));
+    Session session;
+    auto &playback = session.playback;
+    playback.ensurePlaybackBackend();
+    playback.setGaplessEnabled(true);
+    playback.m_track = {{"id", "abcdefghijk"}, {"type", "song"}, {"durationSeconds", 60}};
+    const auto source = serveAudio(upstream, silentWave(), "audio/wav");
+    playback.startResolvedStream(source);
+    QTRY_VERIFY(playback.m_player->isSeekable());
+    const QUrl local = playback.m_player->source();
+    QTRY_VERIFY(playback.m_proxy->fullyBuffered());
+    QTRY_VERIFY(playback.playing());
+    playback.pause();
+    QTRY_VERIFY(!playback.playing());
+    playback.seek(42.0);
+    QTRY_COMPARE(playback.position(), 42.0);
+    playback.m_preparedTrack = {{"id", "lmnopqrstuv"}, {"type", "song"}};
+    playback.m_queue = {playback.m_preparedTrack};
+    playback.openPreparedStream(source);
+    QTRY_VERIFY(playback.m_nextProxy->fullyBuffered());
+    const QUrl prepared = playback.m_nextPlayer->source();
+    if (!paused) {
+      playback.play();
+      QTRY_VERIFY(playback.playing());
+      QTRY_VERIFY(playback.position() > 42.0);
+    }
+    upstream.close();
+    invocations.clear();
+
+    const double resumeAt = playback.position();
+    connect(&playback, &PlaybackController::stateChanged, this, [&] { loading |= playback.loading(); });
+    playback.m_player->errorOccurred(QMediaPlayer::ResourceError, "Demuxing failed");
+    QTRY_VERIFY(playback.m_retried);
+    QTRY_VERIFY(playback.m_player->isSeekable());
+    if (paused)
+      QTRY_COMPARE(playback.m_player->position(), 42000);
+    else
+      QTRY_VERIFY(playback.m_player->position() > resumeAt * 1000);
+    QVERIFY(playback.position() < resumeAt + 2.0);
+    QCOMPARE(playback.m_player->source(), local);
+    QCOMPARE(playback.m_nextPlayer->source(), prepared);
+    QCOMPARE(playback.playing(), !paused);
+    QVERIFY(invocations.isEmpty());
+    QVERIFY(!loading);
+    QVERIFY(playback.errorMessage().isEmpty());
+  }
+
+  void bufferedRecoveryPreservesDecodedFrames_data() {
+    QTest::addColumn<QString>("encoder");
+    QTest::addColumn<QString>("filename");
+    QTest::addColumn<QString>("mimeType");
+    QTest::newRow("Opus") << "libopus" << "audio.webm" << "audio/webm";
+    QTest::newRow("AAC") << "aac" << "audio.m4a" << "audio/mp4";
+  }
+
+  void bufferedRecoveryPreservesDecodedFrames() {
+    QFETCH(QString, encoder);
+    QFETCH(QString, filename);
+    QFETCH(QString, mimeType);
+    QFile file(m_settings.filePath(filename));
+    QProcess ffmpeg;
+    // 3.2 seconds at 48 kHz is a whole number of packets for both codecs.
+    ffmpeg.start("ffmpeg", {"-v", "error", "-y", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
+                            "-t", "3.2", "-c:a", encoder, file.fileName()});
+    if (!ffmpeg.waitForFinished(10000) || ffmpeg.exitCode() != 0)
+      QSKIP("Needs FFmpeg with the test audio encoder");
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    QTcpServer upstream;
+    QVERIFY(upstream.listen(QHostAddress::LocalHost));
+    int frames = 0;
+    Session session;
+    auto &playback = session.playback;
+    playback.ensurePlaybackBackend();
+    playback.m_track = {{"id", "abcdefghijk"}, {"type", "song"}};
+    connect(&playback.m_audioEngineOutput, &AudioEngineOutput::decodedAudio, &playback,
+            [&](const QString &, const QAudioBuffer &buffer) { frames += buffer.frameCount(); });
+    playback.startResolvedStream(serveAudio(upstream, file.readAll(), mimeType));
+    QTRY_VERIFY(playback.m_proxy->fullyBuffered());
+    QTRY_VERIFY(playback.position() > 1.0);
+    upstream.close();
+    invocations.clear();
+    playback.m_player->errorOccurred(QMediaPlayer::ResourceError, "Demuxing failed");
+    QTRY_VERIFY(playback.m_retried);
+    QTRY_COMPARE(playback.m_player->mediaStatus(), QMediaPlayer::EndOfMedia);
+    QTRY_COMPARE(frames, 153600);
+    QVERIFY(invocations.isEmpty());
   }
 };
 

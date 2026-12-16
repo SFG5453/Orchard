@@ -346,6 +346,11 @@ void AudioPipeline::processBuffer(const QMediaPlayer *source, const QAudioBuffer
     }
     return;
   }
+  // A seek can return the last queued packet again with a rounded timestamp.
+  // Only discard the first packet if most of it is already queued.
+  if (outgoing && std::exchange(m_resumingDecoder, false) && buffer.startTime() >= 0 &&
+      buffer.startTime() + buffer.duration() / 2 < m_outgoingEndUs)
+    return;
   emit decodedAudio(outgoing ? m_activeTrackId : m_crossfadeTrackId, buffer);
   if (m_timing) {
     // A gap longer than the cushion starves the sink.

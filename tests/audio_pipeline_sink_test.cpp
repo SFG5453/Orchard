@@ -20,13 +20,36 @@
 #include "playback/audio_pipeline.h"
 #include "playback/output_health.h"
 
+#include <QAudioBuffer>
 #include <QAudioSink>
+#include <QMediaPlayer>
 #include <QtTest>
 
 // Qt offers no way to fail a real sink on demand, so failures enter at sinkFailed().
 class AudioPipelineSinkTest final : public QObject {
   Q_OBJECT
 private slots:
+  void decoderResumeKeepsQueuedAudioWithoutReplayingTheLastPacket() {
+    QMediaPlayer player;
+    AudioPipeline pipeline;
+    pipeline.setCurrentPlayer(&player);
+    const auto format = AudioPipeline::format();
+    const QByteArray packet(format.bytesForFrames(960), '\0');
+    pipeline.processBuffer(&player, QAudioBuffer(packet, format, 1000000));
+    QCOMPARE(pipeline.prepareDecoderResume(), 1.02);
+
+    // A 20 ms packet can come back with a half-millisecond timestamp shift.
+    pipeline.processBuffer(&player, QAudioBuffer(packet, format, 1000500));
+    QCOMPARE(pipeline.m_pending.size(), packet.size());
+    pipeline.processBuffer(&player, QAudioBuffer(packet, format, 1020500));
+    QCOMPARE(pipeline.m_pending.size(), 2 * packet.size());
+
+    pipeline.prepareDecoderResume();
+    pipeline.flush();
+    pipeline.processBuffer(&player, QAudioBuffer(packet, format, 0));
+    QCOMPARE(pipeline.m_pending.size(), packet.size());
+  }
+
   void failedSinkIsRebuiltWhilePlaying() {
     AudioPipeline pipeline;
     pipeline.setPlaying(true);
