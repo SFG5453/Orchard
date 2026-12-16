@@ -231,6 +231,12 @@ double AudioEngineOutput::outgoingEnd() const {
   return end;
 }
 
+double AudioEngineOutput::prepareDecoderResume() {
+  double end = -1.0;
+  ask([&, pipeline = m_pipeline] { end = pipeline->prepareDecoderResume(); });
+  return end;
+}
+
 double AudioEngineOutput::audiblePosition() const {
   double position = -1.0;
   ask([&, pipeline = m_pipeline] { position = pipeline->audiblePosition(); });

@@ -100,6 +100,7 @@ public:
                           const QByteArray &pcm, double incomingCue, double outgoingStart);
   // Track time just past the last outgoing frame queued for output; -1 if unknown.
   double outgoingEnd() const;
+  double prepareDecoderResume();
   // Track time of the audio leaving the sink now; -1 if unknown or mid-transition.
   double audiblePosition() const;
   // False when the audio thread finished the mix before the cancel reached it;

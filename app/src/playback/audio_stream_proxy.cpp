@@ -29,11 +29,27 @@
 #include <functional>
 #include <utility>
 
+struct StreamRetryState {
+    StreamRetryState() { backoff.setSingleShot(true); }
+    QTimer backoff;
+    int attempts{0};
+    qint64 refreshedAt{-1};
+};
+
+struct AudioStreamBuffer {
+    QByteArray bytes;
+    QPointer<QNetworkReply> inFlight;
+    StreamRetryState retry;
+    bool refreshing{false};
+};
+
 namespace {
 // Provider reads stay small so a seek never waits behind a large decrypt.
 constexpr qint64 kProviderChunkBytes = 512 * 1024;
-// Chunks are queued whole, so a response that moves no bytes for this long is dead.
+constexpr qint64 kSocketQueueBytes = 128 * 1024;
 constexpr int kStallTimeoutMs = 10000;
+// Two stalled requests must leave time to refresh before the decoder times out.
+constexpr int kPlaybackStallTimeoutMs = 3000;
 constexpr int kRetryDelaysMs[] = {200, 600, 1800};
 
 bool refreshableStatus(int status) {
@@ -46,10 +62,11 @@ public:
                      QJsonObject stream, QByteArray path, bool suspended,
                      std::function<void(int, const QString &)> failure,
                      std::function<void(int)> refresh,
-                     AudioStreamProxy::RangeReader reader, QByteArray head, qint64 replaces, qint64 readAhead)
+                     AudioStreamProxy::RangeReader reader, QByteArray head, qint64 replaces,
+                     qint64 readAhead, AudioStreamBuffer *buffer)
         : m_socket(socket), m_network(network), m_stream(std::move(stream)),
           m_path(std::move(path)), m_head(std::move(head)), m_shift(m_head.size() - replaces),
-          m_readAhead(readAhead),
+          m_readAhead(readAhead), m_buffer(buffer),
           m_failure(std::move(failure)), m_refresh(std::move(refresh)),
           m_reader(m_stream.contains("provider") ? std::move(reader) : nullptr),
           m_suspended(suspended) {
@@ -58,9 +75,7 @@ public:
         connect(socket, &QTcpSocket::readyRead, this, [this] { readRequest(); });
         connect(socket, &QTcpSocket::bytesWritten, this, [this] { pump(); });
     }
-    ~StreamConnection() override {
-        if (m_reply) { m_reply->disconnect(this); m_reply->abort(); m_reply->deleteLater(); }
-    }
+    ~StreamConnection() override { releaseReply(); }
     void setSuspended(bool suspended) {
         if (m_suspended == suspended) return;
         m_suspended = suspended;
@@ -72,21 +87,21 @@ public:
             if (m_reply && m_headersValidated)
                 m_offset = m_chunkEnd + 1 - m_chunkRemaining;
             releaseReply();
-            m_retries = 0;
+            retryState().attempts = 0;
             return;
         }
-        if (m_started && m_socket->state() == QAbstractSocket::ConnectedState &&
-            !m_reply && m_offset <= m_end)
-            fetchChunk();
+        if (m_started && !m_reply) fetchChunk();
     }
     // An empty stream means the refresh failed.
     void applyRefresh(const QJsonObject &fresh, int status) {
         if (!fresh.isEmpty()) m_stream = fresh;
         if (!std::exchange(m_awaitingRefresh, false)) return;
-        if (fresh.isEmpty()) fail(status);
+        // Transport errors don't invalidate the URL. Keep its remaining retries.
+        if (fresh.isEmpty() && status) fail(status);
         else fetchChunk();
     }
 private:
+    StreamRetryState &retryState() { return m_buffer ? m_buffer->retry : m_retry; }
     void reject(int status) {
         m_socket->write("HTTP/1.1 " + QByteArray::number(status) + " Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
         m_socket->disconnectFromHost();
@@ -139,24 +154,56 @@ private:
             m_socket->write(m_head.mid(m_offset, stop - m_offset));
             m_offset = stop;
         }
-        if (!m_suspended) fetchChunk();
+        // Only a contiguous prefix can satisfy a reconnect. A seek beyond it reads directly.
+        if (m_buffer && m_offset > m_buffer->bytes.size())
+            m_buffer = nullptr;
+        connect(&retryState().backoff, &QTimer::timeout, this, [this] { fetchChunk(); });
+        m_nextWrite = m_offset;
+        fetchChunk();
+    }
+    void writeBuffered() {
+        const qint64 available = qMin(m_end + 1, qint64(m_buffer->bytes.size())) - m_nextWrite;
+        const qint64 count = qMin(available, kSocketQueueBytes - m_socket->bytesToWrite());
+        if (count > 0) {
+            m_socket->write(m_buffer->bytes.constData() + m_nextWrite, count);
+            m_nextWrite += count;
+        }
     }
     void fetchChunk() {
         if (m_reader) { pump(); return; }
-        if (m_suspended || m_awaitingRefresh || m_backoff || m_reply ||
-            m_socket->state() != QAbstractSocket::ConnectedState)
-            return;
+        if (m_reply || m_socket->state() != QAbstractSocket::ConnectedState) return;
+        if (m_buffer) {
+            writeBuffered();
+            m_offset = m_buffer->bytes.size();
+        }
         if (m_offset > m_end) {
-            m_socket->disconnectFromHost();
+            if (!m_buffer || (m_nextWrite > m_end && !m_socket->bytesToWrite()))
+                m_socket->disconnectFromHost();
+            return;
+        }
+        if (m_suspended || m_awaitingRefresh || retryState().backoff.isActive() || m_following) return;
+        if (m_buffer && m_buffer->refreshing) {
+            m_awaitingRefresh = true;
+            return;
+        }
+        // A decoder and mix analysis can be reading the same song concurrently.
+        if (m_buffer && m_buffer->inFlight) {
+            m_following = true;
+            connect(m_buffer->inFlight, &QNetworkReply::readyRead, this, [this] { fetchChunk(); });
+            connect(m_buffer->inFlight, &QObject::destroyed, this, [this] {
+                m_following = false;
+                fetchChunk();
+            });
             return;
         }
         // bytesWritten() calls back as the player drains the queue.
-        if (m_socket->bytesToWrite() >= m_readAhead) return;
+        if (!m_buffer && m_socket->bytesToWrite() >= m_readAhead) return;
         m_chunkEnd = qMin(m_end, audioRangeEnd(m_offset, m_length));
         m_chunkRemaining = m_chunkEnd - m_offset + 1;
         m_headersValidated = false;
         QNetworkRequest request(QUrl(m_stream.value("url").toString()));
-        request.setTransferTimeout(kStallTimeoutMs);
+        const bool resuming = m_refresh && (m_offset > 0 || retryState().attempts > 0);
+        request.setTransferTimeout(resuming ? kPlaybackStallTimeoutMs : kStallTimeoutMs);
         request.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
         request.setRawHeader("User-Agent", m_stream.value("userAgent").toString().toUtf8());
         request.setRawHeader("Accept-Encoding", "identity");
@@ -164,20 +211,25 @@ private:
         const auto origin = m_stream.value("origin").toString().toUtf8();
         if (!origin.isEmpty()) { request.setRawHeader("Origin", origin); request.setRawHeader("Referer", origin + "/"); }
         m_reply = m_network->get(request);
+        if (m_buffer) m_buffer->inFlight = m_reply;
         m_reply->setReadBufferSize(128 * 1024);
         connect(m_reply, &QNetworkReply::readyRead, this, [this] { pump(); });
         connect(m_reply, &QNetworkReply::finished, this, [this] { pump(); });
     }
+    bool tryRefresh(int status) {
+        // One replacement per offset, including failures without an HTTP response.
+        auto &state = retryState();
+        if (!m_refresh || state.refreshedAt == m_offset) return false;
+        state.refreshedAt = m_offset;
+        if (m_buffer) m_buffer->refreshing = true;
+        m_awaitingRefresh = true;
+        releaseReply();
+        m_refresh(status);
+        return true;
+    }
     bool validateRange(int status) {
         if (status != 206) {
-            // One refresh per offset: a fresh URL rejected at the same byte will not recover here.
-            if (m_refresh && refreshableStatus(status) && m_refreshedAt != m_offset) {
-                m_refreshedAt = m_offset;
-                m_awaitingRefresh = true;
-                releaseReply();
-                m_refresh(status);
-                return false;
-            }
+            if (refreshableStatus(status) && tryRefresh(status)) return false;
             fail(status, status >= 400 ? QString() :
                 AudioStreamProxy::tr("The audio server did not return the requested byte range."));
             return false;
@@ -214,6 +266,7 @@ private:
     }
     void releaseReply() {
         if (!m_reply) return;
+        if (m_buffer) m_buffer->inFlight.clear();
         m_reply->disconnect(this);
         m_reply->abort();
         m_reply->deleteLater();
@@ -227,19 +280,16 @@ private:
             releaseReply();
             return;
         }
-        if (progressed) m_retries = 0;
-        else if (++m_retries > 3) {
+        auto &state = retryState();
+        state.attempts = progressed ? 0 : state.attempts + 1;
+        if (state.attempts == 2 && tryRefresh(0)) return;
+        if (state.attempts > 3) {
             fail(0, AudioStreamProxy::tr("The audio download was interrupted repeatedly. Please try again."));
             return;
         }
         ++OutputHealth::streamResumes;
-        // Resume after bytes already handed to the player, without duplicates.
         releaseReply();
-        m_backoff = true;
-        QTimer::singleShot(m_retries ? kRetryDelaysMs[m_retries - 1] : 0, this, [this] {
-            m_backoff = false;
-            if (!m_suspended) fetchChunk();
-        });
+        state.backoff.start(state.attempts ? kRetryDelaysMs[state.attempts - 1] : 0);
     }
     // Provider mode: one read in flight, and only while the socket has drained.
     void readProvider() {
@@ -269,6 +319,7 @@ private:
         if (m_reader) { readProvider(); return; }
         if (!m_reply) { fetchChunk(); return; }
         if (m_socket->state() != QAbstractSocket::ConnectedState) return;
+        if (m_buffer) writeBuffered();
         const int status = m_reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (!status) { if (m_reply->isFinished()) retryChunk(); return; }
         if (!m_headersValidated && !validateRange(status)) return;
@@ -280,17 +331,21 @@ private:
             }
             const auto data = m_reply->read(qMin(qint64(64 * 1024), m_chunkRemaining));
             if (data.isEmpty()) { retryChunk(); return; }
-            m_socket->write(data);
+            if (m_buffer) {
+                m_buffer->bytes.append(data);
+                writeBuffered();
+            } else {
+                m_socket->write(data);
+            }
             m_chunkRemaining -= data.size();
         }
         if (!m_reply->isFinished()) return;
         if (m_chunkRemaining != 0) { retryChunk(); return; }
         // All declared bytes arrived, even if the peer closed just afterward.
         releaseReply();
-        m_retries = 0;
+        retryState().attempts = 0;
         m_offset = m_chunkEnd + 1;
-        if (m_offset > m_end) m_socket->disconnectFromHost();
-        else fetchChunk();
+        fetchChunk();
     }
     void fail(int status, const QString &message = QString()) {
         releaseReply();
@@ -304,19 +359,21 @@ private:
     QByteArray m_head;
     qint64 m_shift{0};
     qint64 m_readAhead{0};
+    AudioStreamBuffer *m_buffer;
+    // Socket progress is independent of the shared download offset.
+    qint64 m_nextWrite{0};
+    bool m_following{false};
     std::function<void(int, const QString &)> m_failure;
     std::function<void(int)> m_refresh;
     AudioStreamProxy::RangeReader m_reader;
     QPointer<QNetworkReply> m_reply;
     qint64 m_length{0}, m_offset{0}, m_end{0}, m_chunkEnd{0}, m_chunkRemaining{0};
-    qint64 m_refreshedAt{-1};
+    StreamRetryState m_retry;
     bool m_started{false};
     bool m_headersValidated{false};
     bool m_awaitingRefresh{false};
     bool m_suspended{false};
     bool m_reading{false};
-    bool m_backoff{false};
-    int m_retries{0};
 };
 }
 
@@ -330,7 +387,7 @@ AudioStreamProxy::AudioStreamProxy(QObject *parent) : QObject(parent) {
                     emit streamFailed(status, message);
                 },
                 m_refresher ? std::function<void(int)>([this](int status) { refreshStream(status); }) : nullptr,
-                m_reader, m_head, m_headReplaces, m_readAhead);
+                m_reader, m_head, m_headReplaces, m_readAhead, m_buffer.get());
             connection->setParent(this);
             m_connections.append(connection);
             connect(connection, &QObject::destroyed, this, [this, connection] { m_connections.removeAll(connection); });
@@ -348,8 +405,16 @@ QUrl AudioStreamProxy::open(const QJsonObject &stream, const QByteArray &head, q
     if (!m_server.isListening() && !m_server.listen(QHostAddress::LocalHost, 0)) return {};
     m_stream = stream;
     m_failed = false;
+    const qint64 length = stream.value("contentLength").toInteger();
+    if (!stream.contains("provider") && head.isEmpty() && !replaces && length > 0 && length <= m_readAhead) {
+        m_buffer = std::make_unique<AudioStreamBuffer>();
+        m_buffer->bytes.reserve(length);
+    }
     m_path = "/" + QUuid::createUuid().toString(QUuid::WithoutBraces).toLatin1();
     return QUrl("http://127.0.0.1:" + QString::number(m_server.serverPort()) + QString::fromLatin1(m_path));
+}
+bool AudioStreamProxy::fullyBuffered() const {
+    return m_buffer && m_buffer->bytes.size() == m_stream.value("contentLength").toInteger();
 }
 void AudioStreamProxy::setSuspended(bool suspended) {
     if (m_suspended == suspended) return;
@@ -367,6 +432,7 @@ void AudioStreamProxy::refreshStream(int status) {
 }
 void AudioStreamProxy::finishRefresh(const QJsonObject &fresh, int status) {
     m_refreshing = false;
+    if (m_buffer) m_buffer->refreshing = false;
     // Offsets carry over only when the replacement addresses the same bytes.
     const auto same = [&](const char *key) { return fresh.value(key) == m_stream.value(key); };
     const bool usable = !fresh.value("url").toString().isEmpty() && same("contentLength") &&
@@ -383,6 +449,7 @@ void AudioStreamProxy::clear() {
     m_stream = {};
     m_path.clear();
     m_head.clear();
+    m_buffer.reset();
     m_headReplaces = 0;
     m_suspended = false;
 }
