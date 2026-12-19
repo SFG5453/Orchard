@@ -60,6 +60,7 @@ internal fun PlaybackPage(
     settings: OrchardSettings,
     onSettings: (OrchardSettings) -> Unit,
     onAutoplayEnabled: ((Boolean) -> Unit)?,
+    onOpenHistory: () -> Unit,
 ) {
     val atmosAvailable = appleAtmosQualityAvailable(settings)
     SectionLabel("Quality")
@@ -125,6 +126,12 @@ internal fun PlaybackPage(
 
     SectionLabel("Listening history", 8)
     SettingsPanel(index = 9) {
+        ActionRow(
+            title = "Listening history",
+            subtitle = "See the songs you played recently",
+            icon = Icons.Rounded.History,
+            onClick = onOpenHistory,
+        )
         ToggleRow(
             title = "Save plays to YouTube Music history",
             subtitle = "Add songs you play in Orchard to your YouTube Music history",

@@ -81,6 +81,7 @@ private val entries = listOf(
     SettingsEntry("Qobuz", "Lossless and Hi-Res audio", SettingsPage.Connections, "hires streaming"),
     SettingsEntry("Orchard Account", "Sign in with Google and manage devices", SettingsPage.Connections, "account devices google"),
     SettingsEntry("YouTube Music language", "Choose the language for song titles and catalog information", SettingsPage.Playback, "system korean metadata"),
+    SettingsEntry("Listening history", "See the songs you played recently", SettingsPage.Playback, "history recently played recent"),
     SettingsEntry("Save plays to YouTube Music history", "Add played songs to your YouTube Music history", SettingsPage.Playback, "listening history tracking"),
     SettingsEntry("Save plays to Apple Music history", "Add played songs to your Apple Music history", SettingsPage.Playback, "listening history tracking recently played"),
     SettingsEntry("Cached audio", "Cache limit for played tracks", SettingsPage.Storage, "size limit"),

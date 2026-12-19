@@ -31,6 +31,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import dev.sfg.orchard.mobile.OrchardGraph
+import dev.sfg.orchard.mobile.model.LibraryFilter
 import dev.sfg.orchard.mobile.model.LocalMaxActive
 import dev.sfg.orchard.mobile.model.APPLE_MUSIC_SOURCE
 import dev.sfg.orchard.mobile.model.CatalogKind
@@ -238,6 +239,10 @@ internal fun OrchardNavigation(
                 onCheckForUpdates = viewModel::checkForUpdates,
                 onInstallUpdate = viewModel::installUpdate,
                 onHomeLayout = { nav.navigate(Routes.SETTINGS_HOME_LAYOUT) },
+                onOpenHistory = {
+                    viewModel.selectLibraryFilter(LibraryFilter.RECENT)
+                    nav.openTopLevel(Routes.LIBRARY)
+                },
             )
         }
         composable(Routes.SETTINGS_HOME_LAYOUT) {
