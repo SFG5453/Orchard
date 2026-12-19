@@ -93,6 +93,11 @@ internal fun String.isMeaningfulPlaybackSource(): Boolean = isNotBlank() && !con
     Regex("\\b(?:plays?|views?|listeners?|subscribers?)\\b", RegexOption.IGNORE_CASE),
 )
 
+internal fun BrowseDetail.withPlaylistTrackAdded(track: Track): BrowseDetail {
+    if (track.id.isBlank() || tracks.any { it.id == track.id }) return this
+    return copy(tracks = tracks + track)
+}
+
 /** Returns the same instance when [videoId] is absent; otherwise removes one playlist row. */
 internal fun BrowseDetail.withPlaylistTrackRemoved(videoId: String): BrowseDetail {
     val index = tracks.indexOfFirst { it.id == videoId }

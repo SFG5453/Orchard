@@ -84,6 +84,7 @@ public:
   Q_INVOKABLE void clear();
   // key: "", "title", "artist", "album" or "duration".
   Q_INVOKABLE void setSort(const QString &key, bool descending);
+  void addTrack(const QString &playlistId, const QVariantMap &track);
   // Drops a removed entry locally; matches setVideoId, else the first row with videoId.
   void removeTrack(const QString &playlistId, const QString &setVideoId,
                    const QString &videoId);

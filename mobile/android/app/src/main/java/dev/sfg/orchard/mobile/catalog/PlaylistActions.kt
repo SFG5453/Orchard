@@ -28,7 +28,12 @@ import dev.sfg.orchard.mobile.youtube.text
 import org.json.JSONObject
 
 /** A playlist the listener can add a song to, as the provider's picker reports it. */
-data class PlaylistTarget(val id: String, val title: String, val containsTrack: Boolean)
+data class PlaylistTarget(
+    val id: String,
+    val title: String,
+    val containsTrack: Boolean,
+    val videoId: String = "",
+)
 
 /** Authenticated library writes through the desktop provider's `library.*` methods. */
 class PlaylistActions(
@@ -56,12 +61,14 @@ class PlaylistActions(
     suspend fun isLiked(track: Track): Boolean =
         provider.invoke("library.like.status", payload().withTrack(track)).optBoolean("liked")
 
-    suspend fun targets(track: Track): List<PlaylistTarget> =
-        provider.invoke("library.playlist.targets", payload().withTrack(track))
-            .optJSONArray("playlists").mapObjects { item ->
-                PlaylistTarget(item.text("id"), item.text("title"), item.optBoolean("containsTrack"))
-                    .takeIf { it.id.isNotEmpty() }
-            }
+    suspend fun targets(track: Track): List<PlaylistTarget> {
+        val response = provider.invoke("library.playlist.targets", payload().withTrack(track))
+        val videoId = response.text("videoId")
+        return response.optJSONArray("playlists").mapObjects { item ->
+            PlaylistTarget(item.text("id"), item.text("title"), item.optBoolean("containsTrack"), videoId)
+                .takeIf { it.id.isNotEmpty() }
+        }
+    }
 
     /** Returns the new playlist's id. */
     suspend fun create(title: String, track: Track? = null): String =
@@ -70,17 +77,26 @@ class PlaylistActions(
             (if (track != null) payload().withTrack(track) else payload()).put("title", title.trim()),
         ).text("playlistId")
 
-    suspend fun add(playlistId: String, track: Track) {
-        if (isLikedMusicPlaylist(playlistId)) return setLiked(track, true)
-        provider.invoke("library.playlist.add", payload().withTrack(track).put("playlistId", playlistId))
+    suspend fun add(playlistId: String, track: Track, skipDuplicateCheck: Boolean = false): String {
+        if (isLikedMusicPlaylist(playlistId)) {
+            setLiked(track, true)
+            return track.id
+        }
+        val body = payload().withTrack(track).put("playlistId", playlistId)
+        if (skipDuplicateCheck) body.put("skipDuplicateCheck", true)
+        return provider.invoke("library.playlist.add", body).text("videoId")
     }
 
     /** [setVideoId] picks one occurrence when a song repeats; blank looks it up. */
-    suspend fun remove(playlistId: String, track: Track, setVideoId: String = "") {
-        if (isLikedMusicPlaylist(playlistId)) return setLiked(track, false)
+    suspend fun remove(playlistId: String, track: Track, setVideoId: String = ""): String {
+        if (isLikedMusicPlaylist(playlistId)) {
+            setLiked(track, false)
+            return track.id
+        }
         val row = JSONObject().put("id", track.id)
         if (setVideoId.isNotBlank()) row.put("setVideoId", setVideoId)
-        provider.invoke("library.playlist.remove", payload().put("playlistId", playlistId).put("track", row))
+        return provider.invoke("library.playlist.remove", payload().put("playlistId", playlistId).put("track", row))
+            .text("videoId")
     }
 
     /** Permanently moves one playlist occurrence to [toIndex], preserving duplicate songs. */

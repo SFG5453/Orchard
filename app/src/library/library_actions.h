@@ -58,7 +58,7 @@ public:
   [[nodiscard]] QVariantList playlistTargets() const { return m_targets; }
   [[nodiscard]] bool targetsLoading() const { return m_targetsRequest != 0; }
   [[nodiscard]] QString targetsError() const { return m_targetsError; }
-  [[nodiscard]] bool saving() const { return m_saveRequest != 0; }
+  [[nodiscard]] bool saving() const { return m_saveRequest != 0 || m_removeRequest != 0; }
 
   Q_INVOKABLE void toggleCurrentLike();
   Q_INVOKABLE void loadPlaylistTargets(const QVariantMap &track);
@@ -71,6 +71,8 @@ public:
   Q_INVOKABLE void createEmptyPlaylist(const QString &title);
   Q_INVOKABLE void removeFromPlaylist(const QVariantMap &track, const QString &playlistId,
                                       const QString &title);
+  Q_INVOKABLE void removeFromPlaylistTarget(const QVariantMap &track, const QString &playlistId,
+                                            const QString &title);
   void setAppleMusic(AppleMusic *appleMusic, CatalogSource *source);
 
 signals:
@@ -78,6 +80,7 @@ signals:
   void targetsChanged();
   void noticeRequested(const QString &message);
   void playlistPickerRequested(const QVariantMap &track, const QPointF &position);
+  void addedToPlaylist(const QString &playlistId, const QVariantMap &track);
   void removedFromPlaylist(const QString &playlistId, const QString &setVideoId,
                            const QString &videoId);
 
@@ -113,6 +116,26 @@ private:
   QString m_targetsTrackId;
   QString m_targetsVideoId;
   QString m_targetsError;
+  struct MembershipOverride {
+    bool containsTrack{false};
+    qint64 updatedAtMs{0};
+  };
+  struct PendingWrite {
+    QString playlistId;
+    QStringList videoIds;
+    QVariantMap track;
+    QHash<QString, MembershipOverride> previous;
+  };
+  void recordOverride(const QString &playlistId, const QStringList &videoIds, bool containsTrack,
+                      PendingWrite *pending = nullptr);
+  void rollbackOverride(PendingWrite &pending);
+  [[nodiscard]] bool hasRecentRemoval(const QString &playlistId, const QStringList &videoIds);
+  void applyOverridesToTargets();
+  void pruneOverrides();
+
+  QHash<QString, MembershipOverride> m_membershipOverrides;
+  PendingWrite m_pendingSave;
+  PendingWrite m_pendingRemove;
   quint64 m_likeStatusRequest{0};
   quint64 m_likeSetRequest{0};
   quint64 m_targetsRequest{0};

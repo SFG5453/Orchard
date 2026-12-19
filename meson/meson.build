@@ -124,6 +124,7 @@ app_sources = [
   'app/src/library/collection_library.h',
   'app/src/library/library_actions.cpp',
   'app/src/library/library_actions_apple.cpp',
+  'app/src/library/library_actions_playlists.cpp',
   'app/src/library/library_actions.h',
   'app/src/offline/connectivity_monitor.cpp',
   'app/src/offline/connectivity_monitor.h',

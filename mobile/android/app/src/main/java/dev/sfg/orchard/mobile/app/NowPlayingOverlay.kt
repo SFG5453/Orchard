@@ -193,10 +193,16 @@ fun NowPlayingOverlay(
         PlaylistPickerSheet(
             track = track,
             playlists = viewModel.playlistChoices(track, library.savedPlaylists),
+            loadTargets = { viewModel.playlistTargets(track) },
+            overrideFor = { playlistId -> viewModel.playlistOverride(playlistId, track.id) },
             onDismiss = { playlistPickerTrack = null },
             onSelect = { playlist ->
                 playlistPickerTrack = null
                 viewModel.addTrackToPlaylist(playlist.id, track)
+            },
+            onRemove = { playlist, target ->
+                playlistPickerTrack = null
+                viewModel.removeTrackFromPlaylist(playlist.id, target, aliasTrackId = track.id)
             },
         )
     }

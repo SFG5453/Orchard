@@ -71,6 +71,9 @@ void LibraryActions::forgetAccount() {
   m_likeStatusRequest = 0;
   m_targets.clear();
   m_targetsTrackId.clear();
+  m_membershipOverrides.clear();
+  m_pendingSave = {};
+  m_pendingRemove = {};
   emit likeChanged();
   emit targetsChanged();
 }
@@ -205,7 +208,8 @@ void LibraryActions::openPlaylistPicker(const QVariantMap &track, const QPointF 
 
 void LibraryActions::addToPlaylist(const QVariantMap &track, const QString &playlistId,
                                    const QString &title) {
-  if (trackIdOf(track).isEmpty() || playlistId.isEmpty() || m_saveRequest)
+  const QString id = trackIdOf(track);
+  if (id.isEmpty() || playlistId.isEmpty() || m_saveRequest || m_removeRequest)
     return;
   m_saveCreates = false;
   if (appleMode()) {
@@ -218,8 +222,15 @@ void LibraryActions::addToPlaylist(const QVariantMap &track, const QString &play
     return;
   }
   QJsonObject payload = payloadFor(track);
+  const QString resolvedId = payload.value(QStringLiteral("videoId")).toString();
+  const QStringList ids = {id, resolvedId};
+  if (hasRecentRemoval(playlistId, ids))
+    payload.insert(QStringLiteral("skipDuplicateCheck"), true);
   payload.insert(QStringLiteral("playlistId"), playlistId);
   payload.insert(QStringLiteral("title"), title);
+  m_pendingSave = {};
+  m_pendingSave.track = PlaybackController::sanitizeTrack(track);
+  recordOverride(playlistId, ids, true, &m_pendingSave);
   m_saveRequest = m_provider->invoke(QStringLiteral("library.playlist.add"), payload);
   emit targetsChanged();
 }
@@ -268,19 +279,6 @@ void LibraryActions::createEmptyPlaylist(const QString &title) {
   emit targetsChanged();
 }
 
-void LibraryActions::removeFromPlaylist(const QVariantMap &track, const QString &playlistId,
-                                        const QString &title) {
-  if (trackIdOf(track).isEmpty() || playlistId.isEmpty() || m_removeRequest)
-    return;
-  // The row as stored in the playlist; payloadFor would swap in the audio version.
-  m_removeRequest = m_provider->invoke(
-      QStringLiteral("library.playlist.remove"),
-      QJsonObject{{QStringLiteral("session"), m_auth->sessionObject()},
-                  {QStringLiteral("track"), QJsonObject::fromVariantMap(track)},
-                  {QStringLiteral("playlistId"), playlistId},
-                  {QStringLiteral("title"), title}});
-}
-
 void LibraryActions::receive(quint64 requestId, const QJsonValue &result) {
   const QJsonObject object = result.toObject();
   const QString videoId = object.value(QStringLiteral("videoId")).toString();
@@ -304,8 +302,14 @@ void LibraryActions::receive(quint64 requestId, const QJsonValue &result) {
 
   if (requestId == m_removeRequest) {
     m_removeRequest = 0;
+    const QString playlistId = object.value(QStringLiteral("playlistId")).toString();
     const QString title = object.value(QStringLiteral("title")).toString();
-    emit removedFromPlaylist(object.value(QStringLiteral("playlistId")).toString(),
+    QStringList ids = m_pendingRemove.videoIds;
+    ids.append(videoId);
+    m_pendingRemove = {};
+    recordOverride(playlistId, ids, false);
+    emit targetsChanged();
+    emit removedFromPlaylist(playlistId,
                              object.value(QStringLiteral("setVideoId")).toString(), videoId);
     emit noticeRequested(title.isEmpty() ? tr("Removed from playlist") : tr("Removed from %1").arg(title));
     return;
@@ -315,6 +319,7 @@ void LibraryActions::receive(quint64 requestId, const QJsonValue &result) {
     m_targetsRequest = 0;
     m_targetsVideoId = videoId;
     m_targets = object.value(QStringLiteral("playlists")).toArray().toVariantList();
+    applyOverridesToTargets();
     emit targetsChanged();
     return;
   }
@@ -324,19 +329,23 @@ void LibraryActions::receive(quint64 requestId, const QJsonValue &result) {
     const QString playlistId = object.value(QStringLiteral("playlistId")).toString();
     const QString title = object.value(QStringLiteral("title")).toString();
     if (m_saveCreates) {
+      m_pendingSave = {};
       m_home->refreshPlaylists();
       emit targetsChanged();
       emit noticeRequested(tr("Created %1").arg(title));
       return;
     }
-    for (QVariant &entry : m_targets) {
-      QVariantMap target = entry.toMap();
-      if (target.value(QStringLiteral("id")).toString() != playlistId)
-        continue;
-      target.insert(QStringLiteral("containsTrack"), true);
-      entry = target;
-    }
+    QVariantMap addedTrack = m_pendingSave.track;
+    addedTrack.remove(QStringLiteral("setVideoId"));
+    if (!videoId.isEmpty())
+      addedTrack.insert(QStringLiteral("id"), videoId);
+    QStringList ids = m_pendingSave.videoIds;
+    ids.append(videoId);
+    m_pendingSave = {};
+    recordOverride(playlistId, ids, true);
     emit targetsChanged();
+    if (!addedTrack.isEmpty())
+      emit addedToPlaylist(playlistId, addedTrack);
     emit noticeRequested(title.isEmpty() ? tr("Added to playlist") : tr("Added to %1").arg(title));
   }
 }
@@ -364,11 +373,17 @@ void LibraryActions::fail(quint64 requestId, const QString &message) {
   }
   if (requestId == m_saveRequest) {
     m_saveRequest = 0;
+    if (!m_saveCreates)
+      rollbackOverride(m_pendingSave);
+    else
+      m_pendingSave = {};
     emit targetsChanged();
     emit noticeRequested(message);
   }
   if (requestId == m_removeRequest) {
     m_removeRequest = 0;
+    rollbackOverride(m_pendingRemove);
+    emit targetsChanged();
     emit noticeRequested(message);
   }
 }

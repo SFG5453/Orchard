@@ -106,10 +106,16 @@ internal fun SearchOverlayHost(
         PlaylistPickerSheet(
             track = track,
             playlists = viewModel.playlistChoices(track, library.savedPlaylists),
+            loadTargets = { viewModel.playlistTargets(track) },
+            overrideFor = { playlistId -> viewModel.playlistOverride(playlistId, track.id) },
             onDismiss = { pickerTrack = null },
             onSelect = { playlist ->
                 pickerTrack = null
                 viewModel.addTrackToPlaylist(playlist.id, track)
+            },
+            onRemove = { playlist, target ->
+                pickerTrack = null
+                viewModel.removeTrackFromPlaylist(playlist.id, target, aliasTrackId = track.id)
             },
         )
     }

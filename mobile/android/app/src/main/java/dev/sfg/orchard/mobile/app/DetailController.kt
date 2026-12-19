@@ -25,6 +25,7 @@ import dev.sfg.orchard.mobile.artwork.TrackArtwork
 import dev.sfg.orchard.mobile.auth.AuthState
 import dev.sfg.orchard.mobile.catalog.CatalogRepository
 import dev.sfg.orchard.mobile.catalog.PlaylistActions
+import dev.sfg.orchard.mobile.catalog.PlaylistTarget
 import dev.sfg.orchard.mobile.catalog.isAppleMusicId
 import dev.sfg.orchard.mobile.download.OfflineDetailSynthesizer
 import dev.sfg.orchard.mobile.library.asSavedAlbum
@@ -72,6 +73,7 @@ internal class DetailController(
     private var loadGeneration = 0
     private var requestedId = ""
     private var requestedSeed: CatalogItem? = null
+    private val membershipOverrides = PlaylistMembershipOverrides()
 
     private val active: BrowseDetail? get() = (mutableDetail.value as? LoadState.Content)?.value
     val activeId: String get() = active?.id.orEmpty()
@@ -121,7 +123,9 @@ internal class DetailController(
             // A cached playlist shows at once and stays until its refresh completes or differs.
             val cacheKey = playlistCacheKey(id)
             val cached = if (cacheKey != null && !preserveContent) {
-                withContext(Dispatchers.IO) { graph.playlistCache.read(cacheKey) }?.withSeed(seed)
+                withContext(Dispatchers.IO) { graph.playlistCache.read(cacheKey) }
+                    ?.withSeed(seed)
+                    ?.let(membershipOverrides::applyToDetail)
             } else null
             if (cached != null) mutableDetail.value = LoadState.Content(cached)
 
@@ -132,14 +136,15 @@ internal class DetailController(
                 var holding = cached != null
                 var latest: BrowseDetail? = null
                 graph.catalogRouter.pages(id, seed).collect { page ->
-                    val resolved = page.withSeed(seed)
+                    val resolved = membershipOverrides.applyToDetail(page.withSeed(seed))
                     latest = resolved
                     if (holding && cached!!.tracks.startsWith(resolved.tracks)) return@collect
                     holding = false
                     mutableDetail.value = LoadState.Content(resolved)
                     graph.library.cacheDetail(resolved)
                 }
-                latest?.let { complete ->
+                latest?.let { rawComplete ->
+                    val complete = membershipOverrides.applyToDetail(rawComplete)
                     if (holding) {
                         mutableDetail.value = LoadState.Content(complete)
                         graph.library.cacheDetail(complete)
@@ -360,40 +365,67 @@ internal class DetailController(
             return@launch
         }
         val likedMusic = PlaylistActions.isLikedMusicPlaylist(playlistId)
+        val skipDuplicateCheck = membershipOverrides.hasRecentRemoval(playlistId, listOf(track.id))
+        val prior = membershipOverrides.record(playlistId, listOf(track.id), true, track)
+        applyAddedPlaylistTrack(playlistId, track)
+        graph.library.addTrackToPlaylist(playlistId, track)
         runCatching {
-            withContext(Dispatchers.IO) {
-                // The provider stores the album-audio id playback resolves, so both pick one recording.
-                graph.playlistActions.add(playlistId, track)
-                graph.catalog.browse(if (likedMusic) PlaylistActions.LIKED_MUSIC_BROWSE_ID else playlistId)
-            }
-        }.onSuccess {
+            withContext(Dispatchers.IO) { graph.playlistActions.add(playlistId, track, skipDuplicateCheck) }
+        }.onSuccess { resolvedId ->
             if (likedMusic) graph.library.setLiked(track, true)
-            applyRefreshedPlaylist(it)
+            membershipOverrides.record(playlistId, listOf(track.id, resolvedId), true, track)
+            persistActivePlaylistCache(playlistId)
+        }.onFailure {
+            membershipOverrides.rollback(prior)
+            applyRemovedPlaylistTrack(playlistId, track.id)
+            graph.library.removeTrackFromPlaylist(playlistId, track.id)
+            graph.postWarning(it.message ?: "Could not add track to playlist.")
         }
-            .onFailure { graph.postWarning(it.message ?: "Could not add track to playlist.") }
     }
 
-    fun removeTrackFromPlaylist(playlistId: String, track: Track) = scope.launch {
+    fun playlistOverride(playlistId: String, trackId: String): Boolean? =
+        membershipOverrides.overrideFor(playlistId, listOf(trackId))
+
+    suspend fun loadPlaylistTargets(track: Track): List<PlaylistTarget> {
+        if (track.isLocal || graph.appleLibrary.active || graph.auth.session() == null || !graph.networkMonitor.isOnline.value) {
+            return emptyList()
+        }
+        val fetched = withContext(Dispatchers.IO) {
+            runCatching { graph.playlistActions.targets(track) }.getOrDefault(emptyList())
+        }
+        return membershipOverrides.apply(fetched, track.id)
+    }
+
+    fun removeTrackFromPlaylist(playlistId: String, track: Track, aliasTrackId: String = "") = scope.launch {
         if (isLocalPlaylistId(playlistId)) {
             graph.localLibrary.removeFromPlaylist(playlistId, track.id)
             return@launch
         }
         if (isAppleMusicId(playlistId)) {
-            runCatching { withContext(Dispatchers.IO) { graph.appleLibrary.addToPlaylist(playlistId, track) } }
-                .onSuccess {
-                    val open = active?.takeIf { it.id == playlistId } ?: return@onSuccess
-                    mutableDetail.value = LoadState.Content(open.copy(tracks = open.tracks + track))
-                }
-                .onFailure { graph.postWarning(it.message ?: "Could not add the song to the Apple Music playlist.") }
+            graph.postWarning("Removing songs from Apple Music playlists is not supported yet.")
             return@launch
         }
         val likedMusic = PlaylistActions.isLikedMusicPlaylist(playlistId)
+        val ids = listOf(track.id, aliasTrackId).filter { it.isNotBlank() }.distinct()
+        val prior = membershipOverrides.record(playlistId, ids, false)
+        ids.forEach { applyRemovedPlaylistTrack(playlistId, it) }
+        graph.library.removeTrackFromPlaylist(playlistId, ids)
         runCatching { withContext(Dispatchers.IO) { graph.playlistActions.remove(playlistId, track) } }
-            .onSuccess {
+            .onSuccess { resolvedId ->
                 if (likedMusic) graph.library.setLiked(track, false)
-                applyRemovedPlaylistTrack(playlistId, track.id)
+                if (resolvedId.isNotBlank() && resolvedId !in ids) {
+                    applyRemovedPlaylistTrack(playlistId, resolvedId)
+                    graph.library.removeTrackFromPlaylist(playlistId, resolvedId)
+                }
+                membershipOverrides.record(playlistId, ids + resolvedId, false)
+                persistActivePlaylistCache(playlistId)
             }
-            .onFailure { graph.postWarning(it.message ?: "Could not remove track from playlist.") }
+            .onFailure {
+                membershipOverrides.rollback(prior)
+                applyAddedPlaylistTrack(playlistId, track)
+                graph.library.addTrackToPlaylist(playlistId, track)
+                graph.postWarning(it.message ?: "Could not remove track from playlist.")
+            }
     }
 
     fun deletePlaylist(playlistId: String) = scope.launch {
@@ -432,19 +464,32 @@ internal class DetailController(
      * Reflect a confirmed removal without immediately re-reading YouTube's eventually consistent
      * playlist page. Removing by index matters because playlists may contain the same song twice.
      */
+    private fun samePlaylist(a: String, b: String): Boolean =
+        a.removePrefix("VL") == b.removePrefix("VL") ||
+            (PlaylistActions.isLikedMusicPlaylist(a) && PlaylistActions.isLikedMusicPlaylist(b))
+
     private fun applyRemovedPlaylistTrack(playlistId: String, videoId: String) {
         val current = active ?: return
-        if (current.id.removePrefix("VL") != playlistId.removePrefix("VL")) return
+        if (!samePlaylist(current.id, playlistId)) return
         val updated = current.withPlaylistTrackRemoved(videoId)
         if (updated === current) return
         mutableDetail.value = LoadState.Content(updated)
         graph.library.refreshPlaylist(updated.asSavedPlaylist())
     }
 
-    private fun applyRefreshedPlaylist(refreshed: BrowseDetail) {
-        if (activeId.removePrefix("VL") == refreshed.id.removePrefix("VL")) {
-            mutableDetail.value = LoadState.Content(refreshed)
-        }
-        graph.library.refreshPlaylist(refreshed.asSavedPlaylist())
+    private fun applyAddedPlaylistTrack(playlistId: String, track: Track) {
+        val current = active ?: return
+        if (!samePlaylist(current.id, playlistId)) return
+        val updated = current.withPlaylistTrackAdded(track)
+        if (updated === current) return
+        mutableDetail.value = LoadState.Content(updated)
+        graph.library.refreshPlaylist(updated.asSavedPlaylist())
+    }
+
+    private fun persistActivePlaylistCache(playlistId: String) {
+        val current = active ?: return
+        if (!samePlaylist(current.id, playlistId)) return
+        val cacheKey = playlistCacheKey(current.id) ?: return
+        scope.launch(Dispatchers.IO) { graph.playlistCache.write(cacheKey, current) }
     }
 }

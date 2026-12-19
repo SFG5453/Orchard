@@ -134,19 +134,33 @@ Menu {
 
     component Entry: MenuItem {
         id: entry
+        property bool containsTrack: false
         implicitHeight: 36
         background: Rectangle {
             radius: 6
             color: entry.highlighted ? "#1fffffff" : "#00ffffff"
             Behavior on color { ColorAnimation { duration: Motion.fast } }
         }
-        contentItem: Text {
-            text: entry.text
-            color: entry.enabled ? "#f2f0eb" : "#7c857f"
-            font.family: "Inter"
-            font.pixelSize: 13
-            verticalAlignment: Text.AlignVCenter
-            elide: Text.ElideRight
+        contentItem: Row {
+            spacing: 8
+            Text {
+                width: parent.width - (entry.containsTrack ? 22 : 0)
+                height: parent.height
+                text: entry.text
+                color: entry.enabled ? "#f2f0eb" : "#7c857f"
+                font.family: "Inter"
+                font.pixelSize: 13
+                verticalAlignment: Text.AlignVCenter
+                elide: Text.ElideRight
+            }
+            LucideIcon {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: entry.containsTrack
+                name: "check"
+                color: entry.enabled ? OrchardAppearance.accent : "#7c857f"
+                width: 14
+                height: 14
+            }
         }
     }
 
@@ -168,11 +182,22 @@ Menu {
         model: root.filteredTargets
         delegate: Entry {
             required property var modelData
-            text: modelData.containsTrack ? qsTr("%1 · added").arg(modelData.title) : modelData.title
-            enabled: !modelData.containsTrack && (root.localTrack || !OrchardLibrary.saving)
-            onTriggered: root.localTrack
-                ? OrchardLocal.addTrackToPlaylist(modelData.id, root.track.id)
-                : OrchardLibrary.addToPlaylist(root.track, modelData.id, modelData.title)
+            containsTrack: Boolean(modelData.containsTrack)
+            text: modelData.title
+            enabled: root.localTrack || !OrchardLibrary.saving
+            onTriggered: {
+                if (modelData.containsTrack) {
+                    if (root.localTrack)
+                        OrchardLocal.removeTrackById(modelData.id, root.track.id);
+                    else
+                        OrchardLibrary.removeFromPlaylistTarget(root.track, modelData.id, modelData.title);
+                } else {
+                    if (root.localTrack)
+                        OrchardLocal.addTrackToPlaylist(modelData.id, root.track.id);
+                    else
+                        OrchardLibrary.addToPlaylist(root.track, modelData.id, modelData.title);
+                }
+            }
         }
         onObjectAdded: function(index, object) { root.insertItem(index + 3, object); }
         onObjectRemoved: function(index, object) { root.removeItem(object); }

@@ -208,8 +208,11 @@ class OrchardViewModel(application: Application) : AndroidViewModel(application)
 
     fun createPlaylist(title: String, track: Track?, onCreated: (String) -> Unit = {}) =
         details.createPlaylist(title, track, onCreated)
+    suspend fun playlistTargets(track: Track) = details.loadPlaylistTargets(track)
+    fun playlistOverride(playlistId: String, trackId: String): Boolean? = details.playlistOverride(playlistId, trackId)
     fun addTrackToPlaylist(playlistId: String, track: Track) = details.addTrackToPlaylist(playlistId, track)
-    fun removeTrackFromPlaylist(playlistId: String, track: Track) = details.removeTrackFromPlaylist(playlistId, track)
+    fun removeTrackFromPlaylist(playlistId: String, track: Track, aliasTrackId: String = "") =
+        details.removeTrackFromPlaylist(playlistId, track, aliasTrackId)
     fun deletePlaylist(playlistId: String) = details.deletePlaylist(playlistId)
 
     // Menu entry points. The picker UI supplies the target playlist through the public methods above.
