@@ -34,6 +34,12 @@ QList<QVariantMap> select(const QList<QVariantMap> &existing, const QList<QVaria
 // True for YouTube Music generated mixes (Supermix, My Mix, radio), which repeat songs as videos.
 bool isGeneratedMix(const QString &playlistId);
 
+// Songs a generated mix's page lists before paging stops; mixes never end, so the rest comes from the queue.
+inline constexpr int kMixPageSongLimit = 300;
+
+// True once a generated mix has `loaded` songs, so the page asks for no more.
+bool mixPagingDone(const QString &playlistId, qsizetype loaded);
+
 // Rows of a generated mix with alternate cuts collapsed. `pinned` leading rows stay as given.
 QVariantList collapseMix(const QVariantList &tracks, const QList<QVariantMap> &existing, int pinned);
 

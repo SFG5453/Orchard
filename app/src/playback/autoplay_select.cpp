@@ -141,6 +141,10 @@ bool isGeneratedMix(const QString &playlistId) {
   return (playlistId.startsWith(QLatin1String("VL")) ? playlistId.mid(2) : playlistId).startsWith(QLatin1String("RD"));
 }
 
+bool mixPagingDone(const QString &playlistId, qsizetype loaded) {
+  return isGeneratedMix(playlistId) && loaded >= kMixPageSongLimit;
+}
+
 QVariantList collapseMix(const QVariantList &tracks, const QList<QVariantMap> &existing, int pinned) {
   QVariantList out = tracks.mid(0, pinned);
   QList<QVariantMap> known = existing;

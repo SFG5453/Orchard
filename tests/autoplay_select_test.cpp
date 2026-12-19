@@ -82,6 +82,12 @@ private slots:
                                   track("b", "Song", "Artist", 400, "MUSIC_VIDEO_TYPE_ATV")));
   }
 
+  void generatedMixStopsPagingAtTheLimit() {
+    QVERIFY(!autoplay::mixPagingDone("RDTMAK5uy_abc", autoplay::kMixPageSongLimit - 1));
+    QVERIFY(autoplay::mixPagingDone("VLRDTMAK5uy_abc", autoplay::kMixPageSongLimit));
+    QVERIFY(!autoplay::mixPagingDone("PLabc", autoplay::kMixPageSongLimit * 10));
+  }
+
   void generatedMixCollapsesVariants() {
     QVERIFY(autoplay::isGeneratedMix("RDTMAK5uy_abc"));
     QVERIFY(autoplay::isGeneratedMix("VLRDCLAK5uy_abc"));
