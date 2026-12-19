@@ -44,6 +44,7 @@
     <file alias="app/qml/components/docs/DocsBlock.qml">../app/qml/components/docs/DocsBlock.qml</file>
     <file alias="app/qml/components/docs/DocsPillButton.qml">../app/qml/components/docs/DocsPillButton.qml</file>
     <file alias="app/qml/components/releases/ReleasesPopup.qml">../app/qml/components/releases/ReleasesPopup.qml</file>
+    <file alias="app/qml/components/releases/FinalUpdateNotice.qml">../app/qml/components/releases/FinalUpdateNotice.qml</file>
     <file alias="app/qml/components/releases/ReleasesView.qml">../app/qml/components/releases/ReleasesView.qml</file>
     <file alias="app/qml/components/releases/ReleasesSidebar.qml">../app/qml/components/releases/ReleasesSidebar.qml</file>
     <file alias="app/qml/components/releases/ReleaseReader.qml">../app/qml/components/releases/ReleaseReader.qml</file>

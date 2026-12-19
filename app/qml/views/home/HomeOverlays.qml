@@ -56,7 +56,7 @@ Item {
     // Shows the notes once after an update. A first run only records the newest release.
     function maybeOpenReleases() {
         const newest = OrchardReleaseNotes.length > 0 ? OrchardReleaseNotes[0].version : "";
-        if (!overlays.signedIn || newest === "" || OrchardAppearance.lastSeenRelease === newest)
+        if (!overlays.signedIn || !OrchardAppearance.finalNoticeSeen || newest === "" || OrchardAppearance.lastSeenRelease === newest)
             return;
         if (overlays.welcomeOpen || !OrchardAppearance.welcomeSeen)
             OrchardAppearance.lastSeenRelease = newest;

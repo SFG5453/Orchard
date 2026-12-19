@@ -55,6 +55,7 @@ import dev.sfg.orchard.mobile.model.PlaybackTarget
 import androidx.compose.ui.graphics.Color
 import dev.sfg.orchard.mobile.ui.components.ArtworkBackdrop
 import dev.sfg.orchard.mobile.ui.components.CanopyReadout
+import dev.sfg.orchard.mobile.ui.components.FinalUpdateNotice
 import dev.sfg.orchard.mobile.ui.components.OrchardDock
 import dev.sfg.orchard.mobile.ui.components.rememberDockCollapse
 import dev.sfg.orchard.mobile.ui.components.SongShareBottomSheet
@@ -101,6 +102,7 @@ fun OrchardApp(viewModel: OrchardViewModel) {
     val warning by viewModel.warning.collectAsStateWithLifecycle()
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
     val releaseNotesPending by viewModel.releaseNotes.pending.collectAsStateWithLifecycle()
+    val finalNoticePending by viewModel.releaseNotes.finalNoticePending.collectAsStateWithLifecycle()
     val transitionMarker by viewModel.transitionMarker.collectAsStateWithLifecycle()
     val nonMusicSegment = viewModel.nonMusicSegment.collectAsStateWithLifecycle()
     val nonMusicSkip = remember(viewModel) {
@@ -342,26 +344,32 @@ fun OrchardApp(viewModel: OrchardViewModel) {
                         .zIndex(100f),
                 )
 
-                dev.sfg.orchard.mobile.ui.components.UpdateDialog(
-                    state = updateState,
-                    onInstall = viewModel::installUpdate,
-                    onDismiss = viewModel::dismissUpdate,
-                )
+                if (!finalNoticePending) {
+                    dev.sfg.orchard.mobile.ui.components.UpdateDialog(
+                        state = updateState,
+                        onInstall = viewModel::installUpdate,
+                        onDismiss = viewModel::dismissUpdate,
+                    )
 
-                // An offered update takes precedence; its own notes follow the install.
-                if (releaseNotesPending && !chromeHidden && updateState is dev.sfg.orchard.mobile.UpdateState.Idle) {
-                    dev.sfg.orchard.mobile.ui.components.ReleaseNotesDialog(onDismiss = viewModel.releaseNotes::dismiss)
+                    // An offered update takes precedence; its own notes follow the install.
+                    if (releaseNotesPending && !chromeHidden && updateState is dev.sfg.orchard.mobile.UpdateState.Idle) {
+                        dev.sfg.orchard.mobile.ui.components.ReleaseNotesDialog(onDismiss = viewModel.releaseNotes::dismiss)
+                    }
+
+                    dev.sfg.orchard.mobile.ui.components.NpuDialogHost(settings, viewModel::updateSettings)
                 }
-
-                dev.sfg.orchard.mobile.ui.components.NpuDialogHost(settings, viewModel::updateSettings)
             }
         }
 
-        shareState?.let { state ->
-            SongShareBottomSheet(
-                state = state,
-                onDismiss = viewModel::dismissShare,
-            )
+        if (finalNoticePending) {
+            FinalUpdateNotice(onAcknowledged = viewModel.releaseNotes::acknowledgeFinalNotice)
+        } else {
+            shareState?.let { state ->
+                SongShareBottomSheet(
+                    state = state,
+                    onDismiss = viewModel::dismissShare,
+                )
+            }
         }
     }
 }

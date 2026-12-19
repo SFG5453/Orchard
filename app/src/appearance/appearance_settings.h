@@ -28,6 +28,7 @@ class AppearanceSettings final : public QObject {
     Q_PROPERTY(bool showBitrate READ showBitrate WRITE setShowBitrate NOTIFY changed)
     Q_PROPERTY(bool welcomeSeen READ welcomeSeen WRITE setWelcomeSeen NOTIFY changed)
     Q_PROPERTY(QString lastSeenRelease READ lastSeenRelease WRITE setLastSeenRelease NOTIFY changed)
+    Q_PROPERTY(bool finalNoticeSeen READ finalNoticeSeen WRITE setFinalNoticeSeen NOTIFY finalNoticeSeenChanged)
     Q_PROPERTY(QString layoutStyle READ layoutStyle WRITE setLayoutStyle NOTIFY changed)
     // Immersive background render quality: low, medium or high.
     Q_PROPERTY(QString backgroundQuality READ backgroundQuality WRITE setBackgroundQuality NOTIFY changed)
@@ -69,6 +70,7 @@ public:
     bool showBitrate() const { return m_showBitrate; }
     bool welcomeSeen() const { return m_welcomeSeen; }
     QString lastSeenRelease() const { return m_lastSeenRelease; }
+    bool finalNoticeSeen() const { return m_finalNoticeSeen; }
     QString layoutStyle() const { return m_layoutStyle; }
     QString backgroundQuality() const { return m_backgroundQuality; }
     double uiScale() const { return m_uiScale; }
@@ -107,6 +109,7 @@ public:
     void setShowBitrate(bool value);
     void setWelcomeSeen(bool value);
     void setLastSeenRelease(const QString &value);
+    void setFinalNoticeSeen(bool value);
     void setLayoutStyle(const QString &value);
     void setBackgroundQuality(const QString &value);
     void setUiScale(double value);
@@ -140,6 +143,7 @@ public:
     Q_INVOKABLE void resetColors();
 signals:
     void changed();
+    void finalNoticeSeenChanged();
     void themeChanged();
 private:
     void setFlag(const QString &key, bool value, bool &field);
@@ -154,6 +158,7 @@ private:
     bool m_welcomeSeen{false};
     // Newest bundled release the person has opened; drives the "New" marks in release notes.
     QString m_lastSeenRelease;
+    bool m_finalNoticeSeen{false};
     // "glade" floats the player at the bottom, "canopy" docks it beside search at the top.
     QString m_layoutStyle{QStringLiteral("glade")};
     QString m_backgroundQuality{QStringLiteral("medium")};

@@ -32,31 +32,18 @@ object MobileChangelog {
     const val CURRENT_CODENAME = BuildConfig.CODENAME
 
     val CURRENT_CALLOUT: ReleaseCallout? = ReleaseCallout(
-        title = "Orchard has a Discord",
-        text = "Follow Orchard 2.1 and Mobile v2 for Android and iOS, with a new base and Adaptive Mix v2, before release.",
+        title = "Follow Orchard on Discord",
+        text = "Join the Orchard Discord for all future updates, including release announcements and links to new downloads.",
         action = "Join Discord",
         url = DISCORD_INVITE_URL,
     )
 
     val CURRENT_RELEASE_NOTES =
         """
-        ### Community
+        ### Final update for this version of Orchard
 
-        - **Orchard has a Discord**: Follow Orchard 2.1 and Mobile v2 for Android and iOS, with a new base and Adaptive Mix v2, before release. Join at https://discord.com/invite/bBSrkYu4yV or from Settings, About.
-        - **What's new after updates**: Release notes open once after an update.
-
-        ### Library
-
-        - **Local albums**: Local music groups into albums from file tags. Songs without an album artist group by folder, so compilations and CD subfolders stay whole.
-
-        ### Improved
-
-        - **YouTube playback**: A new native extractor reads the YouTube player faster with less memory.
-
-        ### Fixes
-
-        - **Playback recovery**: A song whose cached audio cannot be read is fetched again, and playback controls reconnect after the playback session ends.
-        - **Fewer duplicates**: Mixes and autoplay no longer queue both the album cut and its music video.
+        - **Future updates**: Join the Orchard Discord at https://discord.com/invite/bBSrkYu4yV or from Settings, About.
+        - **Orchard Mobile v2**: The app is being rewritten for Android and iOS on a new codebase with Adaptive Mix v2, a new updater, and performance optimizations.
         """
             .trimIndent()
 }

@@ -58,6 +58,7 @@ AppearanceSettings::AppearanceSettings(QObject *parent) : QObject(parent) {
     m_showBitrate = m_settings.value(QStringLiteral("showBitrate"), false).toBool();
     m_welcomeSeen = m_settings.value(QStringLiteral("welcomeSeen"), false).toBool();
     m_lastSeenRelease = m_settings.value(QStringLiteral("lastSeenRelease")).toString();
+    m_finalNoticeSeen = m_settings.value(QStringLiteral("finalNoticeSeen"), false).toBool();
     const QString layout = m_settings.value(QStringLiteral("layoutStyle")).toString();
     if (layout == QLatin1String("canopy")) m_layoutStyle = layout;
     const QString quality = m_settings.value(QStringLiteral("backgroundQuality")).toString();
@@ -111,6 +112,12 @@ void AppearanceSettings::setLastSeenRelease(const QString &value) {
     m_lastSeenRelease = value;
     m_settings.setValue(QStringLiteral("lastSeenRelease"), value);
     emit changed();
+}
+void AppearanceSettings::setFinalNoticeSeen(bool value) {
+    if (value == m_finalNoticeSeen) return;
+    m_finalNoticeSeen = value;
+    m_settings.setValue(QStringLiteral("finalNoticeSeen"), value);
+    emit finalNoticeSeenChanged();
 }
 void AppearanceSettings::setBackgroundQuality(const QString &value) {
     if ((value != QLatin1String("low") && value != QLatin1String("medium") && value != QLatin1String("high")) ||

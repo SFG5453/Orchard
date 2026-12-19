@@ -42,18 +42,30 @@ internal fun releaseNotesAction(lastSeen: String?, current: String, onboarded: B
 /** Opens the release notes once after an update. */
 class ReleaseNotesPrompt(context: Context, settings: SettingsRepository, scope: CoroutineScope) {
     private val preferences = context.applicationContext.getSharedPreferences("orchard_release_notes", Context.MODE_PRIVATE)
+    private val mutableFinalNoticePending = MutableStateFlow(!preferences.getBoolean(FINAL_NOTICE_SEEN, false))
+    val finalNoticePending: StateFlow<Boolean> = mutableFinalNoticePending.asStateFlow()
     private val mutablePending = MutableStateFlow(false)
     val pending: StateFlow<Boolean> = mutablePending.asStateFlow()
 
     init {
-        scope.launch {
-            val onboarded = settings.loadedSettings.first().onboardingCompleted
-            when (releaseNotesAction(preferences.getString(LAST_SEEN, null), BuildConfig.VERSION_NAME, onboarded)) {
-                ReleaseNotesAction.SHOW -> mutablePending.value = true
-                ReleaseNotesAction.RECORD -> record()
-                ReleaseNotesAction.NONE -> Unit
+        if (!mutableFinalNoticePending.value) {
+            scope.launch {
+                val onboarded = settings.loadedSettings.first().onboardingCompleted
+                when (releaseNotesAction(preferences.getString(LAST_SEEN, null), BuildConfig.VERSION_NAME, onboarded)) {
+                    ReleaseNotesAction.SHOW -> mutablePending.value = true
+                    ReleaseNotesAction.RECORD -> record()
+                    ReleaseNotesAction.NONE -> Unit
+                }
             }
         }
+    }
+
+    fun acknowledgeFinalNotice() {
+        preferences.edit {
+            putBoolean(FINAL_NOTICE_SEEN, true)
+            putString(LAST_SEEN, BuildConfig.VERSION_NAME)
+        }
+        mutableFinalNoticePending.value = false
     }
 
     fun dismiss() {
@@ -64,6 +76,7 @@ class ReleaseNotesPrompt(context: Context, settings: SettingsRepository, scope: 
     private fun record() = preferences.edit { putString(LAST_SEEN, BuildConfig.VERSION_NAME) }
 
     private companion object {
+        const val FINAL_NOTICE_SEEN = "final_update_notice_seen"
         const val LAST_SEEN = "last_seen_version"
     }
 }

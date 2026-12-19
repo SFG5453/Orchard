@@ -1,5 +1,24 @@
 [
   {
+    "version": "2.0.14-canary.1",
+    "date": "2026-12-19",
+    "title": "Final update for this version of Orchard",
+    "callout": {
+      "title": "Follow Orchard on Discord",
+      "text": "Join the Orchard Discord for all future updates, including release announcements and links to new downloads.",
+      "action": "Join Discord",
+      "url": "https://discord.com/invite/bBSrkYu4yV"
+    },
+    "sections": [
+      {
+        "title": "What’s next",
+        "items": [
+          "The next Orchard release will bring Adaptive Mix v2, a new updater, and performance optimizations."
+        ]
+      }
+    ]
+  },
+  {
     "version": "2.0.13-canary.1",
     "date": "2026-11-25",
     "title": "Orchard on Discord",

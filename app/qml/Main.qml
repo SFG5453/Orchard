@@ -24,6 +24,7 @@ import Orchard
 import "components"
 import "components/local"
 import "components/player"
+import "components/releases"
 
 Window {
     id: mainWindow
@@ -63,6 +64,8 @@ Window {
     Component.onCompleted: {
         if (OrchardWindowState.initialMaximized)
             mainWindow.showMaximized();
+        if (!OrchardAppearance.finalNoticeSeen)
+            finalUpdate.open();
     }
     color: "#0d0f12"
     flags: nativeWindowFrame ? Qt.Window
@@ -263,6 +266,15 @@ Window {
 
     // Owns the file dialogs behind "Add local files", covers and lyrics.
     LocalPickerHost {}
+
+    FinalUpdateNotice {
+        id: finalUpdate
+        onAcknowledged: {
+            if (OrchardReleaseNotes.length > 0)
+                OrchardAppearance.lastSeenRelease = OrchardReleaseNotes[0].version;
+            OrchardAppearance.finalNoticeSeen = true;
+        }
+    }
 
     // Above everything, including window controls, so edges stay grabbable.
     WindowResizeHandles {
