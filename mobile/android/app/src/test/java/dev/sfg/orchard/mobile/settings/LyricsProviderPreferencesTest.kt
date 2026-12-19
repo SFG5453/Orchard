@@ -48,7 +48,8 @@ class LyricsProviderPreferencesTest {
             {"provider":"bini","enabled":false}
         ]""")
         assertEquals(listOf(LyricsProvider.APPLE, LyricsProvider.YOUTUBE, LyricsProvider.LRCLIB,
-            LyricsProvider.BINI, LyricsProvider.BETTER_LYRICS, LyricsProvider.LYRICS_PLUS), decoded.map { it.provider })
+            LyricsProvider.BINI, LyricsProvider.BETTER_LYRICS, LyricsProvider.LYRICS_PLUS,
+            LyricsProvider.NETEASE, LyricsProvider.QQ_MUSIC), decoded.map { it.provider })
         assertFalse(decoded[1].enabled)
         assertFalse(decoded[3].enabled)
         assertEquals(decoded, decodeLyricsProviders(encodeLyricsProviders(decoded)))
@@ -60,8 +61,8 @@ class LyricsProviderPreferencesTest {
             LyricsProviderConfig(it, it != LyricsProvider.APPLE && it != LyricsProvider.BINI)
         }
         val connected = visibleLyricsProviders(saved, true)
-        assertEquals(listOf(LyricsProvider.YOUTUBE, LyricsProvider.LRCLIB, LyricsProvider.APPLE),
-            connected.map { it.provider })
+        assertEquals(listOf(LyricsProvider.YOUTUBE, LyricsProvider.QQ_MUSIC, LyricsProvider.NETEASE,
+            LyricsProvider.LRCLIB, LyricsProvider.APPLE), connected.map { it.provider })
         assertFalse(connected.last().enabled)
         val disconnected = visibleLyricsProviders(saved, false)
         assertEquals(saved.filter { it.provider != LyricsProvider.APPLE }, disconnected)

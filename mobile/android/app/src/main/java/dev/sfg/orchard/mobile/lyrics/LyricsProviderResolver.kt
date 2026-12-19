@@ -26,12 +26,13 @@ internal class LyricsProviderResolver(
     }
 
     suspend fun resolve(track: Track, providers: List<LyricsProvider>): ProvidedLyrics {
-        for (provider in providers.distinct()) {
+        val ordered = providers.distinct()
+        var plainFallback: ProvidedLyrics? = null
+        for (provider in ordered) {
             currentCoroutineContext().ensureActive()
             val key = Key(track.id, track.title, track.artist, track.album, track.durationMs, provider)
             val cached = synchronized(cache) { cache[key] }
-            if (cached != null) return ProvidedLyrics(cached, provider)
-            val lines = try {
+            val lines = cached ?: try {
                 fetch(track, provider)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -40,10 +41,12 @@ internal class LyricsProviderResolver(
             }
             currentCoroutineContext().ensureActive()
             if (lines.isNotEmpty()) {
-                synchronized(cache) { cache[key] = lines }
-                return ProvidedLyrics(lines, provider)
+                if (cached == null) synchronized(cache) { cache[key] = lines }
+                val synced = lines.any { it.startMs != null }
+                if (synced || ordered.size == 1) return ProvidedLyrics(lines, provider)
+                if (plainFallback == null) plainFallback = ProvidedLyrics(lines, provider)
             }
         }
-        return ProvidedLyrics(emptyList())
+        return plainFallback ?: ProvidedLyrics(emptyList())
     }
 }

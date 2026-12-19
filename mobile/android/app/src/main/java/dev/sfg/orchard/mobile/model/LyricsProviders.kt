@@ -11,6 +11,8 @@ enum class LyricsProvider(val key: String, val label: String) {
     BETTER_LYRICS("betterlyrics", "BetterLyrics"),
     LYRICS_PLUS("lyricsplus", "LyricsPlus"),
     LRCLIB("lrclib", "LRCLIB"),
+    NETEASE("netease", "NetEase Music"),
+    QQ_MUSIC("qqmusic", "QQ Music"),
     YOUTUBE("youtube", "YouTube Music"),
 }
 

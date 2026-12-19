@@ -28,9 +28,12 @@ private slots:
 
   void defaultOrder() {
     LyricsProviderSettings settings;
-    QCOMPARE(settings.enabledProviders(), (QStringList{"bini", "betterlyrics", "lyricsplus", "lrclib", "youtube"}));
+    QCOMPARE(settings.enabledProviders(),
+             (QStringList{"bini", "betterlyrics", "lyricsplus", "lrclib", "netease", "qqmusic", "youtube"}));
     QCOMPARE(settings.label(QStringLiteral("apple")), QStringLiteral("Apple Music"));
     QCOMPARE(settings.label(QStringLiteral("betterlyrics")), QStringLiteral("BetterLyrics"));
+    QCOMPARE(settings.label(QStringLiteral("netease")), QStringLiteral("NetEase Music"));
+    QCOMPARE(settings.label(QStringLiteral("qqmusic")), QStringLiteral("QQ Music"));
   }
 
   void appleMusicReplacesItsMirrorsWhileConnected() {
@@ -42,12 +45,13 @@ private slots:
     QSignalSpy changed(&settings, &LyricsProviderSettings::changed);
     settings.setAppleMusicConnected(true);
     QCOMPARE(changed.count(), 1);
-    QCOMPARE(settings.enabledProviders(), (QStringList{"apple", "lrclib", "youtube"}));
+    QCOMPARE(settings.enabledProviders(), (QStringList{"apple", "lrclib", "netease", "qqmusic", "youtube"}));
     QCOMPARE(settings.label(QStringLiteral("apple")), QStringLiteral("Apple Music"));
-    settings.moveProvider(0, 2);
-    QCOMPARE(settings.enabledProviders(), (QStringList{"lrclib", "youtube", "apple"}));
+    settings.moveProvider(0, 4);
+    QCOMPARE(settings.enabledProviders(), (QStringList{"lrclib", "netease", "qqmusic", "youtube", "apple"}));
     settings.setAppleMusicConnected(false);
-    QCOMPARE(settings.enabledProviders(), (QStringList{"lrclib", "bini", "betterlyrics", "lyricsplus", "youtube"}));
+    QCOMPARE(settings.enabledProviders(),
+             (QStringList{"lrclib", "bini", "betterlyrics", "lyricsplus", "netease", "qqmusic", "youtube"}));
   }
 
   void persistsOrderAndDisabledProviders() {
@@ -59,7 +63,8 @@ private slots:
     }
     LyricsProviderSettings loaded;
     QCOMPARE(loaded.providers().first().toMap().value(QStringLiteral("id")).toString(), QStringLiteral("betterlyrics"));
-    QCOMPARE(loaded.enabledProviders(), (QStringList{"betterlyrics", "lyricsplus", "lrclib", "youtube"}));
+    QCOMPARE(loaded.enabledProviders(),
+             (QStringList{"betterlyrics", "lyricsplus", "lrclib", "netease", "qqmusic", "youtube"}));
     QVERIFY(!loaded.providers().at(1).toMap().value(QStringLiteral("enabled")).toBool());
     for (const auto &id : loaded.enabledProviders()) loaded.setEnabled(id, false);
     LyricsProviderSettings disabled;
@@ -73,12 +78,12 @@ private slots:
         QVariantMap{{"id", "betterlyrics"}, {"enabled", true}},
     });
     LyricsProviderSettings settings;
-    QCOMPARE(settings.providers().size(), 5);
+    QCOMPARE(settings.providers().size(), 7);
     QCOMPARE(settings.providers().first().toMap().value(QStringLiteral("id")).toString(), QStringLiteral("betterlyrics"));
     QVERIFY(!settings.enabledProviders().contains(QStringLiteral("betterlyrics")));
     const auto original = settings.providers();
     settings.moveProvider(-1, 0);
-    settings.moveProvider(0, 5);
+    settings.moveProvider(0, 7);
     settings.setEnabled(QStringLiteral("unknown"), false);
     QCOMPARE(settings.providers(), original);
   }

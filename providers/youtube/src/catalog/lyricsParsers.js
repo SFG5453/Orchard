@@ -19,7 +19,8 @@
 
 import { XMLParser } from 'fast-xml-parser';
 
-const lrcTimestamp = /\[(\d+):([0-5]\d)(?:[.:](\d{1,3}))?\]/g;
+const lrcTimestamp = /\[(?:(\d+):)?(\d+):([0-5]\d)(?:[.,:](\d{1,3}))?\]/g;
+const lrcOffsetTag = /^\[offset:\s*(-?\d+)\s*\]$/i;
 const lrcMetadataLine = /^\[[a-z][a-z0-9_-]*:.*\]$/i;
 
 function amLyricsTimeMs(value, fallback = 0) {
@@ -325,16 +326,24 @@ export function normalizeAmLyricsLines(lines = [], source = 'bini') {
   };
 }
 
-function lrcSeconds(minutes, seconds, fraction = '') {
-  return Number(minutes) * 60 + Number(seconds) + (fraction ? Number(fraction) / 10 ** fraction.length : 0);
+function lrcSeconds(hours, minutes, seconds, fraction = '') {
+  const frac = fraction ? Number(fraction) / 10 ** fraction.length : 0;
+  return Number(hours || 0) * 3600 + Number(minutes) * 60 + Number(seconds) + frac;
 }
 
 export function parseLocalLyrics(lyrics = '') {
   const synced = [];
   const unsynced = [];
+  let offsetSeconds = 0;
   for (const rawLine of String(lyrics).replace(/\r\n?/g, '\n').split('\n')) {
     const line = rawLine.trim();
-    if (!line || lrcMetadataLine.test(line)) continue;
+    if (!line) continue;
+    const offsetMatch = lrcOffsetTag.exec(line);
+    if (offsetMatch) {
+      offsetSeconds = -Number(offsetMatch[1]) / 1000;
+      continue;
+    }
+    if (lrcMetadataLine.test(line)) continue;
     const matches = [...line.matchAll(lrcTimestamp)];
     if (!matches.length) {
       unsynced.push({ text: line });
@@ -343,8 +352,16 @@ export function parseLocalLyrics(lyrics = '') {
     const text = line.replace(lrcTimestamp, '').trim();
     if (!text) continue;
     // Repeated choruses share one line with several stamps.
-    for (const match of matches) synced.push({ text, startTime: lrcSeconds(match[1], match[2], match[3]) });
+    for (const match of matches) {
+      const startTime = Math.max(0, lrcSeconds(match[1], match[2], match[3], match[4]) + offsetSeconds);
+      synced.push({ text, startTime });
+    }
   }
-  synced.sort((a, b) => a.startTime - b.startTime);
-  return { synced: synced.length ? synced : null, unsynced };
+  synced.sort((a, b) => a.startTime - b.startTime || a.text.localeCompare(b.text));
+  const deduped = [];
+  for (const entry of synced) {
+    const prev = deduped[deduped.length - 1];
+    if (!prev || prev.startTime !== entry.startTime || prev.text !== entry.text) deduped.push(entry);
+  }
+  return { synced: deduped.length ? deduped : null, unsynced };
 }

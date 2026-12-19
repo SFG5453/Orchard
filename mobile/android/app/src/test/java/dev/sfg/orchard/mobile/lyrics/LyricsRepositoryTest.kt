@@ -59,7 +59,12 @@ class LyricsRepositoryTest {
     @Test
     fun missingOrFailedAppleLyricsFallThroughWithoutCallingMirrors() = runBlocking {
         val client = OkHttpClient.Builder().addInterceptor { error("No mirror should be called") }.build()
-        val configs = LyricsProvider.entries.map { LyricsProviderConfig(it, it != LyricsProvider.LRCLIB) }
+        val configs = LyricsProvider.entries.map {
+            LyricsProviderConfig(
+                it,
+                it != LyricsProvider.LRCLIB && it != LyricsProvider.NETEASE && it != LyricsProvider.QQ_MUSIC,
+            )
+        }
         val providers = visibleLyricsProviders(configs, true).filter { it.enabled }.map { it.provider }
         for (failed in listOf(false, true)) {
             val repository = LyricsRepository(client, appleLyrics = {

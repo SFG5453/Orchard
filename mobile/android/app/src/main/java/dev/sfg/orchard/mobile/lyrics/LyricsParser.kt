@@ -31,7 +31,8 @@ import java.io.StringReader
 import javax.xml.parsers.DocumentBuilderFactory
 
 internal object LyricsParser {
-    private val timestamp = Regex("\\[(\\d{1,3}):(\\d{2}(?:\\.\\d{1,3})?)]")
+    private val timestamp = Regex("\\[(?:(\\d+):)?(\\d+):([0-5]\\d)(?:[.,:](\\d{1,3}))?\\]")
+    private val offsetTag = Regex("^\\s*\\[offset:\\s*(-?\\d+)\\s*\\]\\s*$", RegexOption.IGNORE_CASE)
 
     fun lrcLib(root: JSONObject): List<LyricLine> {
         if (root.optBoolean("instrumental")) return listOf(LyricLine("Instrumental"))
@@ -41,14 +42,43 @@ internal object LyricsParser {
     }
 
     fun lrc(value: String): List<LyricLine> {
-        val parsed = value.lineSequence().mapNotNull { raw ->
-            val match = timestamp.find(raw) ?: return@mapNotNull null
-            val minutes = match.groupValues[1].toLongOrNull() ?: return@mapNotNull null
-            val seconds = match.groupValues[2].toDoubleOrNull() ?: return@mapNotNull null
-            val startMs = minutes * 60_000 + (seconds * 1_000).toLong()
-            LyricLine(raw.substring(match.range.last + 1).trim(), startMs)
-        }.filter { it.text.isNotBlank() }.sortedBy { it.startMs }.toList()
-        return withInferredEnds(parsed)
+        var offsetMs = 0L
+        val rawLines = mutableListOf<LyricLine>()
+        for (raw in value.lineSequence()) {
+            val offsetMatch = offsetTag.matchEntire(raw)
+            if (offsetMatch != null) {
+                offsetMs = offsetMatch.groupValues[1].toLongOrNull() ?: 0L
+                continue
+            }
+            val matches = timestamp.findAll(raw).toList()
+            if (matches.isEmpty()) continue
+            val text = raw.replace(timestamp, "").trim()
+            if (text.isBlank()) continue
+            for (match in matches) {
+                val hours = match.groupValues[1].toLongOrNull() ?: 0L
+                val minutes = match.groupValues[2].toLongOrNull() ?: continue
+                val seconds = match.groupValues[3].toLongOrNull() ?: continue
+                val frac = match.groupValues[4]
+                val millis = when (frac.length) {
+                    1 -> frac.toLong() * 100L
+                    2 -> frac.toLong() * 10L
+                    3 -> frac.toLong()
+                    else -> 0L
+                }
+                val rawMs = ((hours * 60L + minutes) * 60L + seconds) * 1_000L + millis
+                val startMs = (rawMs - offsetMs).coerceAtLeast(0L)
+                rawLines += LyricLine(text, startMs)
+            }
+        }
+        val sorted = rawLines.sortedWith(compareBy<LyricLine>({ it.startMs ?: Long.MAX_VALUE }, { it.text }))
+        val deduped = ArrayList<LyricLine>(sorted.size)
+        for (line in sorted) {
+            val prev = deduped.lastOrNull()
+            if (prev == null || prev.startMs != line.startMs || prev.text != line.text) {
+                deduped += line
+            }
+        }
+        return withInferredEnds(deduped)
     }
 
     fun plain(value: String): List<LyricLine> =

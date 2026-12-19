@@ -21,7 +21,7 @@ class LyricsProviderResolverTest {
         val calls = mutableListOf<LyricsProvider>()
         val resolver = LyricsProviderResolver { _, provider ->
             calls += provider
-            listOf(LyricLine(provider.label))
+            listOf(LyricLine(provider.label, 1_000L))
         }
         val result = resolver.resolve(track, listOf(LyricsProvider.BETTER_LYRICS, LyricsProvider.BINI))
         assertEquals(LyricsProvider.BETTER_LYRICS, result.provider)
@@ -55,7 +55,7 @@ class LyricsProviderResolverTest {
         val calls = mutableListOf<LyricsProvider>()
         val resolver = LyricsProviderResolver { _, provider ->
             calls += provider
-            listOf(LyricLine(provider.label))
+            listOf(LyricLine(provider.label, 1_000L))
         }
         assertEquals(LyricsProvider.BINI, resolver.resolve(track, listOf(LyricsProvider.BINI)).provider)
         assertEquals(LyricsProvider.LRCLIB, resolver.resolve(track, listOf(LyricsProvider.LRCLIB)).provider)
@@ -69,7 +69,7 @@ class LyricsProviderResolverTest {
     fun higherPriorityProviderIsTriedBeforeCachedLowerPriorityLyrics() = runBlocking {
         var available = false
         val resolver = LyricsProviderResolver { _, provider ->
-            if (provider == LyricsProvider.BINI || available) listOf(LyricLine(provider.label)) else emptyList()
+            if (provider == LyricsProvider.BINI || available) listOf(LyricLine(provider.label, 1_000L)) else emptyList()
         }
         resolver.resolve(track, listOf(LyricsProvider.BINI))
         available = true

@@ -14,6 +14,8 @@ LyricsProviderSettings::LyricsProviderSettings(QObject *parent) : QObject(parent
       QVariantMap{{"id", "betterlyrics"}, {"name", "BetterLyrics"}, {"enabled", true}},
       QVariantMap{{"id", "lyricsplus"}, {"name", "LyricsPlus"}, {"enabled", true}},
       QVariantMap{{"id", "lrclib"}, {"name", "LRCLIB"}, {"enabled", true}},
+      QVariantMap{{"id", "netease"}, {"name", "NetEase Music"}, {"enabled", true}},
+      QVariantMap{{"id", "qqmusic"}, {"name", "QQ Music"}, {"enabled", true}},
       QVariantMap{{"id", "youtube"}, {"name", "YouTube Music"}, {"enabled", true}},
   };
   const QVariantList saved = m_settings.value(QStringLiteral("lyrics/providers")).toList();
