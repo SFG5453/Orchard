@@ -43,6 +43,8 @@ public:
                 {"contentLength", m_body.size()}, {"itag", 251}, {"youtubeVideoId", "abcdefghijk"}};
     }
     QSet<QByteArray> rejected;
+    QSet<QByteArray> disconnected;
+    bool stall{false};
     qint64 limit{1024 * 1024};
     QList<QByteArray> requests;
 private:
@@ -51,6 +53,10 @@ private:
         const auto path = request.split(' ').value(1).mid(1);
         const auto match = QRegularExpression("Range: bytes=(\\d+)-(\\d+)").match(QString::fromLatin1(request));
         const qint64 start = match.captured(1).toLongLong(), end = match.captured(2).toLongLong();
+        if (disconnected.contains(path) && start >= limit) {
+            if (!stall) socket->abort();
+            return;
+        }
         if (rejected.contains(path) && start >= limit) {
             socket->write("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
         } else {
@@ -75,6 +81,80 @@ QByteArray audioBytes() {
 class AudioStreamRefreshTest : public QObject {
     Q_OBJECT
 private slots:
+    void repeatedDisconnectsRefreshInPlace_data() {
+        QTest::addColumn<QString>("workingPath");
+        QTest::addColumn<bool>("stall");
+        QTest::newRow("resumes at the missing byte") << "fresh" << false;
+        QTest::newRow("stalled response") << "fresh" << true;
+        QTest::newRow("original URL recovers after failed refresh") << "stale" << false;
+        QTest::newRow("same offset stays bounded") << "" << false;
+    }
+
+    void repeatedDisconnectsRefreshInPlace() {
+        QFETCH(QString, workingPath);
+        QFETCH(bool, stall);
+        const auto body = audioBytes();
+        Upstream upstream(body);
+        upstream.stall = stall;
+        upstream.disconnected = {"stale"};
+        if (workingPath.isEmpty()) upstream.disconnected.insert("fresh");
+        AudioStreamProxy proxy;
+        proxy.setReadAhead(body.size());
+        QSignalSpy failures(&proxy, &AudioStreamProxy::streamFailed);
+        QList<int> statuses;
+        proxy.setStreamRefresher([&](int status, auto done) {
+            statuses.append(status);
+            if (workingPath == "stale") {
+                upstream.disconnected.clear();
+                done(QJsonObject{});
+            } else {
+                done(upstream.stream("fresh"));
+            }
+        });
+        QNetworkAccessManager client;
+        const auto url = proxy.open(upstream.stream("stale"));
+        auto *reply = client.get(QNetworkRequest(url));
+        auto *analysis = stall ? client.get(QNetworkRequest(url)) : nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT(reply->isFinished(), 10000);
+        QCOMPARE(statuses, QList<int>{0});
+        QCOMPARE(failures.count(), workingPath.isEmpty() ? 1 : 0);
+        if (!workingPath.isEmpty()) {
+            QCOMPARE(reply->error(), QNetworkReply::NoError);
+            QCOMPARE(reply->readAll(), body);
+            QCOMPARE(proxy.stream().value("url"), upstream.stream(workingPath).value("url"));
+            if (analysis) {
+                QTRY_VERIFY(analysis->isFinished());
+                QCOMPARE(analysis->readAll(), body);
+                // One good chunk, two stalls and the replacement.
+                QCOMPARE(upstream.requests.size(), 4);
+            }
+        } else {
+            QCOMPARE(failures.first().first().toInt(), 0);
+        }
+    }
+
+    void reconnectDuringRefreshWaitsForTheReplacement() {
+        const auto body = audioBytes();
+        Upstream upstream(body);
+        upstream.rejected = {"stale"};
+        AudioStreamProxy proxy;
+        proxy.setReadAhead(body.size());
+        std::function<void(const QJsonObject &)> pending;
+        proxy.setStreamRefresher([&](int, auto done) { pending = std::move(done); });
+        const auto url = proxy.open(upstream.stream("stale"));
+        QNetworkAccessManager client;
+        auto *first = client.get(QNetworkRequest(url));
+        QTRY_VERIFY(bool(pending));
+        auto *second = client.get(QNetworkRequest(url));
+        QTRY_VERIFY(second->bytesAvailable() >= upstream.limit);
+        first->abort();
+        QTRY_COMPARE(proxy.findChildren<QTcpSocket *>().size(), 1);
+        pending(upstream.stream("fresh"));
+        QTRY_VERIFY(second->isFinished());
+        QCOMPARE(second->readAll(), body);
+        QCOMPARE(upstream.requests.size(), 3);
+    }
+
     void rejectedChunkContinuesFromTheSameByteOnAFreshUrl() {
         const auto body = audioBytes();
         Upstream upstream(body);

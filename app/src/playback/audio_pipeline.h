@@ -77,6 +77,10 @@ public:
   double outgoingEnd() const {
     return m_outgoingEndUs >= 0 ? m_outgoingEndUs / 1000000.0 : -1.0;
   }
+  double prepareDecoderResume() {
+    m_resumingDecoder = m_outgoingEndUs > 0;
+    return outgoingEnd();
+  }
   // Track time of the audio leaving the sink now; -1 if unknown or mid-transition.
   double audiblePosition() const;
   bool crossfadeActive() const { return m_crossfadeActive; }
@@ -177,6 +181,7 @@ private:
   // Raw frames last queued from the current player, for the adaptive start join.
   QByteArray m_outgoingRecent;
   qint64 m_outgoingEndUs{-1};
+  bool m_resumingDecoder{false};
   // Incoming audio around the render's end, raw and engine-processed, from
   // render frame m_handoffOrigin on.
   QByteArray m_handoffRaw;

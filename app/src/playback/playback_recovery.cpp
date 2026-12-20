@@ -22,6 +22,7 @@
 #include "playback_controller.h"
 #include "providers/youtube/youtube_provider.h"
 #include <QDebug>
+#include <QSignalBlocker>
 
 namespace {
 // Holds most songs whole. The CDN resets a response read at playback rate after about 30 s.
@@ -40,7 +41,10 @@ void PlaybackController::wireStreamProxy(AudioStreamProxy *proxy) {
     }
     ++OutputHealth::streamRefreshes;
     OutputHealth::lastStreamStatus = status;
-    qInfo() << "Playback: refreshing stream after HTTP" << status;
+    if (status)
+      qInfo() << "Playback: refreshing stream after HTTP" << status;
+    else
+      qInfo() << "Playback: refreshing interrupted stream";
     const quint64 request = m_provider->invoke(
         "playback.resolve",
         QJsonObject{{"track", QJsonObject::fromVariantMap(track)},
@@ -117,29 +121,49 @@ void PlaybackController::scheduleStreamRecovery(bool retryable, const QString &m
       return;
     }
 
-    m_loading = true;
-    clearPreparedTrack();
-    // A completed mix may have promoted its incoming player during cancellation.
-    if (player != m_player)
-      return;
+    const bool buffered = !m_crossfadeActive && m_proxy->fullyBuffered();
+    if (!buffered) {
+      m_loading = true;
+      clearPreparedTrack();
+      // A completed mix may have promoted its incoming player during cancellation.
+      if (player != m_player)
+        return;
+    }
     m_retried = true;
     ++m_generation;
     m_request = 0;
     m_restoredDuration = streamDuration;
     m_error.clear();
-    reportQobuzEnded(m_proxy, m_player);
-    m_player->stop();
-    m_player->setSource(QUrl());
-    m_proxy->clear();
-    m_audioEngineOutput.flush();
-    // stop() can emit LoadedMedia; the resume seek belongs to the fresh source.
-    m_resumePosition = resumeAt;
-    m_resumePaused = paused;
-    if (!m_videoSourceTrackId.isEmpty()) {
-      m_videoSourceTrackId.clear();
-      emit videoSourceLost();
+    if (buffered) {
+      // Keep queued audio playing while the decoder reopens the local copy.
+      {
+        const QSignalBlocker blocker(player);
+        player->setSource(QUrl());
+      }
+      m_resumePosition = paused ? resumeAt : qMax(resumeAt, m_audioEngineOutput.prepareDecoderResume());
+      m_resumePaused = false;
+      m_loading = false;
+      player->setSource(source);
+      if (paused)
+        player->pause();
+      else
+        player->play();
+      applyPendingResume();
+    } else {
+      reportQobuzEnded(m_proxy, m_player);
+      m_player->stop();
+      m_player->setSource(QUrl());
+      m_proxy->clear();
+      m_audioEngineOutput.flush();
+      // stop() can emit LoadedMedia; the resume seek belongs to the fresh source.
+      m_resumePosition = resumeAt;
+      m_resumePaused = paused;
+      if (!m_videoSourceTrackId.isEmpty()) {
+        m_videoSourceTrackId.clear();
+        emit videoSourceLost();
+      }
+      requestStream(true);
     }
-    requestStream(true);
     emit stateChanged();
     updateSystemMedia();
   }, Qt::QueuedConnection);
