@@ -74,6 +74,7 @@ Item {
                     fadeIn.restart();
                 root.shownSource = root.source;
             } else if (root.source.toString() !== root.shownSource.toString()) {
+                fadeIn.stop();
                 opacity = 0;
             }
         }

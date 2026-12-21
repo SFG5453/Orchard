@@ -115,7 +115,8 @@ void PlaybackController::playCollection(const QVariantList &tracks,
   m_suppressHistory = false;
   if (keepBestMix && !m_queue.isEmpty())
     m_bestMix.start(m_queue, sanitizeTrack(m_track));
-  retryQueueLoading();
+  if (!autoplay::isGeneratedMix(playlistId))
+    retryQueueLoading();
 }
 
 void PlaybackController::cancelQueueLoading() {
@@ -424,6 +425,12 @@ void PlaybackController::startMix(const QVariantMap &track) {
 }
 
 void PlaybackController::ensureAutoplay() {
+  // Continuing an explicit mix is independent of the autoplay preference.
+  if (!m_queueContinuation.isEmpty() && autoplay::isGeneratedMix(m_playlistId)) {
+    if (m_queue.size() <= 10 && m_queueError.isEmpty() && !offlineMode())
+      retryQueueLoading();
+    return;
+  }
   // Local songs have no "up next"; the playlist ends when it ends. Stations refill with Autoplay off.
   const bool station = !m_appleStation.isEmpty();
   if ((!m_autoplayEnabled && !station) || m_autoplayRequest || m_track.isEmpty() ||

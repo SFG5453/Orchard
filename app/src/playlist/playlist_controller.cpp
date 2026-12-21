@@ -28,6 +28,7 @@
 #include "offline/offline_library.h"
 #include "offline/offline_store.h"
 #include "orchard_core.h"
+#include "playback/autoplay_select.h"
 #include "providers/youtube/catalog/youtube_catalog.h"
 
 #include <QByteArray>
@@ -187,7 +188,9 @@ void PlaylistController::openPlaylist(const QVariantMap &item) {
   m_errorMessage.clear();
   m_loading = true;
   m_loadingPage = false;
-  showCached(browseId);
+  // Generated mixes change between visits and can have thousands of cached rows.
+  if (!autoplay::isGeneratedMix(browseId))
+    showCached(browseId);
   if (appleId) {
     // The high bit keeps these ids apart from YouTubeCatalog's request counter.
     const quint64 requestId = (quint64{1} << 63) | ++m_appleRequests;
@@ -300,8 +303,10 @@ void PlaylistController::receivePlaylist(quint64 requestId,
   m_detail.insert(QStringLiteral("kind"), QStringLiteral("playlist"));
   m_detail.insert(QStringLiteral("totalTrackCount"),
                   qMax(knownTotal, static_cast<int>(tracks.size())));
-  // Queue the next page before QML rebuilds the list.
-  fetchNextPage();
+  const bool mix = autoplay::isGeneratedMix(browseIdFromItem(m_pendingItem));
+  m_detail.insert(QStringLiteral("generatedMix"), mix);
+  if (!mix)
+    fetchNextPage();
   if (m_continuation.isEmpty())
     cacheComplete();
   const bool held = !m_heldDetail.isEmpty();
@@ -343,14 +348,15 @@ void PlaylistController::receivePlaylistPage(quint64 requestId,
   m_detail.insert(QStringLiteral("continuation"), m_continuation);
   m_detail.insert(QStringLiteral("hasMoreTracks"), !m_continuation.isEmpty());
   m_pagesUnpublished = true;
-  // Request the next page before the UI work.
-  fetchNextPage();
+  const bool mix = m_detail.value(QStringLiteral("generatedMix")).toBool();
+  if (!mix)
+    fetchNextPage();
   const bool complete = m_continuation.isEmpty() && m_errorMessage.isEmpty();
   if (complete)
     cacheComplete();
   switch (settleCached(complete)) {
   case Settled::NotHeld:
-    publishPages(m_continuation.isEmpty());
+    publishPages(mix || m_continuation.isEmpty());
     break;
   case Settled::Replaced:
     publishPages(true);
