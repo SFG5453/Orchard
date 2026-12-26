@@ -27,7 +27,7 @@ import dev.sfg.orchard.mobile.model.LyricLine
  */
 object LocalLyricsParser {
     private val lrcStamp = Regex("""\[(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)]""")
-    private val lrcOffset = Regex("""^\s*\[offset:\s*(-?\d+)\s*]""", RegexOption.IGNORE_CASE)
+    private val lrcOffset = Regex("""^\s*\[offset:\s*([+-]?\d+)\s*]""", RegexOption.IGNORE_CASE)
     private val wordStamp = Regex("""<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>""")
     private val srtArrow = Regex("""(\d+):(\d+):(\d+)[.,](\d+)\s*-->\s*(\d+):(\d+):(\d+)[.,](\d+)""")
 
@@ -42,10 +42,10 @@ object LocalLyricsParser {
     private fun plain(text: String): List<LyricLine> =
         text.lineSequence().map(String::trim).filter(String::isNotEmpty).map { LyricLine(it) }.toList()
 
-    private fun lrc(text: String): List<LyricLine> {
+    internal fun lrc(text: String): List<LyricLine> {
         var offsetMs = 0L
         val lines = mutableListOf<LyricLine>()
-        for (row in text.lineSequence()) {
+        for (row in text.lineSequence().map(String::trim)) {
             lrcOffset.find(row)?.let {
                 // The spec says a positive offset shows lyrics earlier.
                 offsetMs = -(it.groupValues[1].toLongOrNull() ?: 0L)
