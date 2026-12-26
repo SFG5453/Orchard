@@ -59,4 +59,10 @@ class LocalLyricsParserTest {
         assertEquals(listOf("hi", "there"), lines.map { it.text })
         assertNull(lines.last().endMs)
     }
+
+    @Test
+    fun `an offset written with a plus sign is applied`() {
+        val lines = LocalLyricsParser.parse("[offset:+500]\n[00:02.00]hi\n")
+        assertEquals(listOf(1500L), lines.map { it.startMs })
+    }
 }

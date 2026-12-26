@@ -19,6 +19,7 @@
 
 package dev.sfg.orchard.mobile.lyrics
 
+import dev.sfg.orchard.mobile.local.LocalLyricsParser
 import dev.sfg.orchard.mobile.model.LyricLine
 import dev.sfg.orchard.mobile.model.LyricWord
 import org.json.JSONArray
@@ -31,8 +32,6 @@ import java.io.StringReader
 import javax.xml.parsers.DocumentBuilderFactory
 
 internal object LyricsParser {
-    private val timestamp = Regex("\\[(\\d{1,3}):(\\d{2}(?:\\.\\d{1,3})?)]")
-
     fun lrcLib(root: JSONObject): List<LyricLine> {
         if (root.optBoolean("instrumental")) return listOf(LyricLine("Instrumental"))
         val synced = root.optString("syncedLyrics").takeIf(String::isNotBlank)?.let(::lrc)
@@ -40,16 +39,9 @@ internal object LyricsParser {
             ?: root.optString("plainLyrics").takeIf(String::isNotBlank)?.let(::plain).orEmpty()
     }
 
-    fun lrc(value: String): List<LyricLine> {
-        val parsed = value.lineSequence().mapNotNull { raw ->
-            val match = timestamp.find(raw) ?: return@mapNotNull null
-            val minutes = match.groupValues[1].toLongOrNull() ?: return@mapNotNull null
-            val seconds = match.groupValues[2].toDoubleOrNull() ?: return@mapNotNull null
-            val startMs = minutes * 60_000 + (seconds * 1_000).toLong()
-            LyricLine(raw.substring(match.range.last + 1).trim(), startMs)
-        }.filter { it.text.isNotBlank() }.sortedBy { it.startMs }.toList()
-        return withInferredEnds(parsed)
-    }
+    fun lrc(value: String): List<LyricLine> = withInferredEnds(
+        LocalLyricsParser.lrc(value).filter { it.text.isNotBlank() }.map { it.copy(endMs = null) },
+    )
 
     fun plain(value: String): List<LyricLine> =
         value.lineSequence().map(String::trim).filter(String::isNotBlank).map(::LyricLine).toList()

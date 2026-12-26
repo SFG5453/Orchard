@@ -150,4 +150,19 @@ class LyricsParserTest {
         assertEquals("alternate", lines[1].agentLane)
         assertEquals("primary", lines[2].agentLane)
     }
+
+    @Test
+    fun repeatedStampsBecomeOneLineEach() {
+        val lines = LyricsParser.lrc("[00:10.00][01:20.00]Chorus\n[00:30.00]Verse")
+
+        assertEquals(listOf("Chorus", "Verse", "Chorus"), lines.map { it.text })
+        assertEquals(listOf(10_000L, 30_000L, 80_000L), lines.map { it.startMs })
+    }
+
+    @Test
+    fun syncedLyricsHonourTheOffsetTag() {
+        val lines = LyricsParser.lrc("[offset:+1000]\n[00:05.00]Line")
+
+        assertEquals(listOf(4_000L), lines.map { it.startMs })
+    }
 }
