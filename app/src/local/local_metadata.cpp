@@ -22,6 +22,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QImageReader>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QProcess>
@@ -276,6 +277,30 @@ bool convertToLoopVideo(const QString &sourcePath, const QString &outFile) {
        QStringLiteral("yuv420p"), QStringLiteral("-vf"),
        QStringLiteral("scale=trunc(iw/2)*2:trunc(ih/2)*2"), outFile},
       kConvertTimeoutMs);
+  if (!ok)
+    QFile::remove(outFile);
+  return ok;
+}
+
+bool writeTaggedCopy(const QString &audioPath, const QString &coverPath,
+                     const QList<QPair<QString, QString>> &tags, const QString &outFile) {
+  QStringList arguments{QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-y"), QStringLiteral("-i"),
+                        audioPath};
+  // MP4 holds JPEG and PNG covers only.
+  const QByteArray format = coverPath.isEmpty() ? QByteArray() : QImageReader(coverPath).format();
+  const bool cover = format == "jpeg" || format == "png";
+  if (cover)
+    arguments << QStringLiteral("-i") << coverPath;
+  arguments << QStringLiteral("-map") << QStringLiteral("0:a:0");
+  if (cover)
+    arguments << QStringLiteral("-map") << QStringLiteral("1:v:0") << QStringLiteral("-disposition:v:0")
+              << QStringLiteral("attached_pic");
+  arguments << QStringLiteral("-c") << QStringLiteral("copy") << QStringLiteral("-map_metadata") << QStringLiteral("-1");
+  for (const auto &[name, value] : tags)
+    arguments << QStringLiteral("-metadata") << name + QLatin1Char('=') + value;
+  arguments << QStringLiteral("-movflags") << QStringLiteral("+faststart") << QStringLiteral("-f")
+            << QStringLiteral("mp4") << outFile;
+  const bool ok = runTool(ffmpegProgram(), arguments, kConvertTimeoutMs) && QFileInfo(outFile).size() > 0;
   if (!ok)
     QFile::remove(outFile);
   return ok;

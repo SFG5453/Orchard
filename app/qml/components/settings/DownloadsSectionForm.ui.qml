@@ -36,8 +36,12 @@ ColumnLayout {
     property string currentTitle: ""
     property real progress: 0
     property bool offline: false
+    // Empty while tagged copies are off.
+    property string exportFolderName: ""
     property alias qualityPicker: qualityPicker
     property alias animatedSwitch: animatedSwitch
+    property alias exportFolderButton: exportFolderButton
+    property alias exportOffButton: exportOffButton
     property alias clearButton: clearButton
     property alias retryButton: retryButton
 
@@ -81,6 +85,39 @@ ColumnLayout {
                 objectName: "settingsDownloadAnimatedArtwork"
                 checked: root.animatedArtwork
                 Accessible.name: qsTr("Download animated artwork")
+            }
+        }
+    }
+
+    SettingsSection {
+        Layout.fillWidth: true
+        title: qsTr("Music folder")
+        rowSpacing: 0
+        verticalPadding: 0
+
+        SettingsRow {
+            iconName: "folder-plus"
+            title: root.exportFolderName || qsTr("Copy downloads to a folder")
+            description: root.exportFolderName
+                ? qsTr("Every downloaded song is also saved here with its title, artist, album and cover. Removing a download keeps the copy.")
+                : qsTr("Also save each downloaded song as a normal .m4a file with its title, artist, album and cover, to play in other apps. Copies use extra disk space.")
+
+            RowLayout {
+                spacing: 8
+
+                SettingsButton {
+                    id: exportOffButton
+                    visible: root.exportFolderName !== ""
+                    text: qsTr("Turn off")
+                    Accessible.name: qsTr("Stop copying downloads to a folder")
+                }
+
+                SettingsButton {
+                    id: exportFolderButton
+                    objectName: "settingsDownloadExportFolder"
+                    text: root.exportFolderName ? qsTr("Change") : qsTr("Choose folder")
+                    Accessible.name: qsTr("Choose the folder for copies of downloads")
+                }
             }
         }
     }

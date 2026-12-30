@@ -20,6 +20,8 @@
 #pragma once
 
 #include <QJsonObject>
+#include <QList>
+#include <QPair>
 #include <QString>
 #include <QStringList>
 
@@ -71,6 +73,11 @@ bool extractStill(const QString &mediaPath, const QString &outFile);
 
 // GIFs do not play in QtMultimedia, so they become silent looping MP4s.
 bool convertToLoopVideo(const QString &sourcePath, const QString &outFile);
+
+// Copies the audio into an MP4 container with ffmpeg tag names and an optional JPEG or PNG
+// cover. The sound is not re-encoded.
+bool writeTaggedCopy(const QString &audioPath, const QString &coverPath,
+                     const QList<QPair<QString, QString>> &tags, const QString &outFile);
 
 QString ffmpegProgram();
 QString ffprobeProgram();

@@ -44,6 +44,7 @@ struct TrackRecord {
   QString thumbnailPath;
   QString animatedPath; // Shared between the songs of one album.
   qint64 downloadedAt{0};
+  QString exportPath; // Tagged copy in the music folder; it outlives the download.
 };
 
 // A saved playlist or album; songs that are no longer downloaded drop out of its detail.

@@ -18,6 +18,7 @@
  */
 
 import QtQuick
+import QtQuick.Dialogs
 
 // Download settings. Layout lives in DownloadsSectionForm.ui.qml.
 DownloadsSectionForm {
@@ -35,8 +36,11 @@ DownloadsSectionForm {
     currentTitle: OrchardDownloads.currentTitle
     progress: OrchardDownloads.progress
     offline: OrchardNetwork.offline
+    exportFolderName: OrchardDownloads.exportFolderName
 
     qualityPicker.onPicked: value => OrchardDownloads.quality = value
+    exportFolderButton.onClicked: exportFolderDialog.open()
+    exportOffButton.onClicked: OrchardDownloads.exportFolder = ""
     clearButton.onClicked: clearWarning.open()
     retryButton.onClicked: OrchardDownloads.retryFailed()
 
@@ -50,6 +54,13 @@ DownloadsSectionForm {
         }
     }
 
+    FolderDialog {
+        id: exportFolderDialog
+        title: qsTr("Choose a folder for your downloads")
+        currentFolder: OrchardDownloads.exportFolder
+        onAccepted: OrchardDownloads.exportFolder = selectedFolder
+    }
+
     ConfirmDialog {
         id: animatedWarning
         title: qsTr("Download animated artwork?")
@@ -61,7 +72,7 @@ DownloadsSectionForm {
     ConfirmDialog {
         id: clearWarning
         title: qsTr("Clear all downloads?")
-        message: qsTr("This deletes every downloaded song and saved playlist from this computer, and stops downloads in progress. You can download them again while online.")
+        message: qsTr("This deletes every downloaded song and saved playlist from Orchard, and stops downloads in progress. Copies in your music folder stay. You can download them again while online.")
         confirmText: qsTr("Clear all")
         destructive: true
         onAccepted: OrchardDownloads.clearAll()

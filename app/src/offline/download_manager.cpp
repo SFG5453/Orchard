@@ -78,6 +78,7 @@ DownloadManager::DownloadManager(YouTubeProvider *provider, AuthManager *auth, Q
   if (quality == QLatin1String("saver") || quality == QLatin1String("normal") || quality == QLatin1String("high"))
     m_quality = quality;
   m_animated = settings.value(QStringLiteral("downloads/animatedArtwork"), false).toBool();
+  m_exportFolder = settings.value(QStringLiteral("downloads/exportFolder")).toString();
   // Saving on every state change would hammer the disk; batch them instead.
   m_saveTimer.setSingleShot(true);
   m_saveTimer.setInterval(400);
@@ -85,6 +86,11 @@ DownloadManager::DownloadManager(YouTubeProvider *provider, AuthManager *auth, Q
   if (m_provider) {
     connect(m_provider, &YouTubeProvider::resultReady, this, &DownloadManager::receiveStream);
     connect(m_provider, &YouTubeProvider::requestFailed, this, &DownloadManager::receiveFailure);
+  }
+  // Copies the last session didn't get to. One the user deleted stays deleted.
+  for (const offline::TrackRecord &track : std::as_const(m_store.tracks)) {
+    if (track.exportPath.isEmpty())
+      queueExport(track.id);
   }
 }
 
@@ -397,6 +403,7 @@ void DownloadManager::failQueued(const QString &message) {
 
 void DownloadManager::complete(const QString &id) {
   m_jobs.remove(id);
+  queueExport(id);
   touch();
   pump();
 }
