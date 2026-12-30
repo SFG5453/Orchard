@@ -158,7 +158,8 @@ QJsonObject OfflineStore::toJson(const TrackRecord &track) {
           {QStringLiteral("bytes"), static_cast<double>(track.bytes)},
           {QStringLiteral("thumbnail"), track.thumbnailPath},
           {QStringLiteral("animated"), track.animatedPath},
-          {QStringLiteral("downloadedAt"), static_cast<double>(track.downloadedAt)}};
+          {QStringLiteral("downloadedAt"), static_cast<double>(track.downloadedAt)},
+          {QStringLiteral("exported"), track.exportPath}};
 }
 
 TrackRecord OfflineStore::trackFromJson(const QJsonObject &object) {
@@ -173,6 +174,7 @@ TrackRecord OfflineStore::trackFromJson(const QJsonObject &object) {
   track.thumbnailPath = object.value(QStringLiteral("thumbnail")).toString();
   track.animatedPath = object.value(QStringLiteral("animated")).toString();
   track.downloadedAt = static_cast<qint64>(object.value(QStringLiteral("downloadedAt")).toDouble());
+  track.exportPath = object.value(QStringLiteral("exported")).toString();
   return track;
 }
 

@@ -725,6 +725,7 @@ if get_option('tests')
     ['slop_fingerprint', 'tests/slop_fingerprint_test.cpp'],
     ['local_library', 'tests/local_library_test.cpp'],
     ['offline', 'tests/offline_test.cpp'],
+    ['track_export', 'tests/track_export_test.cpp'],
     ['connect_tracks', 'tests/connect/connect_tracks_test.cpp'],
     ['connect_mix', 'tests/connect/connect_mix_test.cpp'],
     ['adaptive_mix_output', 'tests/adaptive_mix_output_test.cpp'],

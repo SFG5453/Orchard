@@ -14,6 +14,8 @@ keywords:
   - animated artwork
   - clear downloads
   - saved songs
+  - music folder
+  - m4a
 platforms:
   - desktop
 order: 63
@@ -39,6 +41,7 @@ Open **Settings** and select **Downloads**.
 
 - **Download quality:** **Saver** saves the smallest files, **Normal** saves up to 128 kbps audio, and **High** saves the best available audio. The setting applies to future downloads. Songs already saved keep their quality.
 - **Download animated artwork:** when a song has a looping cover video, Orchard saves it too, so the loop plays offline. These videos are large, often several megabytes for each album, so this uses a lot more bandwidth and storage than audio alone. Orchard asks you to confirm before turning it on. It also needs **Animated artwork** to be on in [Appearance](appearance.md).
+- **Music folder:** select **Choose folder** to also save every downloaded song as an `.m4a` file you can play in other apps or copy to a phone. Each file is named after its artist and title and carries the title, artist, album, and cover. Songs downloaded as part of an album also get the album artist and track number. The sound is copied without re-encoding. Songs you already downloaded are copied too. Copies use extra disk space, and they stay when you remove a download, clear all downloads, or select **Turn off**.
 - **Clear all downloads:** deletes every downloaded song, cover, and saved playlist and stops downloads in progress. The page also shows how many songs are saved and how much space they use.
 
 ## When the connection drops

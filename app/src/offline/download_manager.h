@@ -27,6 +27,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QTimer>
+#include <QUrl>
 #include <QVariantList>
 #include <QVariantMap>
 
@@ -48,6 +49,9 @@ class DownloadManager final : public QObject {
   // "saver", "normal" or "high".
   Q_PROPERTY(QString quality READ quality WRITE setQuality NOTIFY settingsChanged)
   Q_PROPERTY(bool animatedArtwork READ animatedArtwork WRITE setAnimatedArtwork NOTIFY settingsChanged)
+  // Where finished songs also get a tagged copy; empty when copies are off.
+  Q_PROPERTY(QUrl exportFolder READ exportFolder WRITE setExportFolder NOTIFY settingsChanged)
+  Q_PROPERTY(QString exportFolderName READ exportFolderName NOTIFY settingsChanged)
   // Queued and running downloads.
   Q_PROPERTY(int pending READ pending NOTIFY activityChanged)
   Q_PROPERTY(int failedCount READ failedCount NOTIFY activityChanged)
@@ -75,6 +79,10 @@ public:
   void setQuality(const QString &quality);
   [[nodiscard]] bool animatedArtwork() const { return m_animated; }
   void setAnimatedArtwork(bool enabled);
+  [[nodiscard]] QUrl exportFolder() const { return m_exportFolder.isEmpty() ? QUrl() : QUrl::fromLocalFile(m_exportFolder); }
+  // Songs already downloaded are copied to the new folder too.
+  void setExportFolder(const QUrl &folder);
+  [[nodiscard]] QString exportFolderName() const;
   [[nodiscard]] int pending() const;
   [[nodiscard]] int failedCount() const;
   [[nodiscard]] double progress() const;
@@ -147,6 +155,11 @@ private:
   void activity();
   void scheduleSave();
 
+  // download_manager_export.cpp: tagged copies.
+  void queueExport(const QString &id);
+  void exportNext();
+  void finishExport(const QString &id, const QString &folder, const QString &path);
+
   YouTubeProvider *m_provider;
   AuthManager *m_auth;
   AnimatedArtworkService *m_artwork{nullptr};
@@ -161,4 +174,8 @@ private:
   quint64 m_nextArtworkRequest{0};
   int m_revision{0};
   bool m_animated{false};
+  QString m_exportFolder;
+  QString m_exportFailedFolder;
+  QStringList m_exportQueue;
+  bool m_exporting{false};
 };
